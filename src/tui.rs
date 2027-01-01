@@ -129,7 +129,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
         screen(
             term,
             "New project",
-            "Up/Down browse   Enter create project   I import project   N new template   E edit   C copy   D delete personal   Q quit",
+            "Up/Down browse   Enter create project   I import project   N new template   E edit   C copy   R rename   D delete   Q quit",
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
@@ -173,6 +173,31 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                         Ok(message) => message,
                         Err(e) => format!("{e:#}"),
                     };
+                }
+            }
+            Char('r') => {
+                if !catalog.is_personal(name) {
+                    status = "Built-in templates cannot be renamed. Press C to copy.".into();
+                    continue;
+                }
+                let Some(new) = prompt(
+                    term,
+                    "Rename template",
+                    "New template name",
+                    name,
+                    None,
+                    |value| catalog.validate_new_name(value),
+                )?
+                else {
+                    continue;
+                };
+                let old = name.clone();
+                match catalog.rename(&old, &new) {
+                    Ok(()) => {
+                        index = catalog.templates.keys().position(|n| n == &new).unwrap();
+                        status = format!("Renamed {old} to {new}");
+                    }
+                    Err(e) => status = format!("{e:#}"),
                 }
             }
             Char('d') => {

@@ -27,6 +27,8 @@ Set `SCAFFOLD_HOME` to use a different location. Scaffold appends `templates` to
 
 To share a template, copy its TOML file into another user's template directory.
 
+**Rename a personal template:** Select it in the main browser, press **R**, edit the name, and press **Enter**. **Esc** cancels. The new name must be unused. Renaming a customized built-in restores the original under its old name and keeps your changes under the new name.
+
 **Delete a personal template:** Select it in the main template browser, press **D**, then **Y** to permanently remove its TOML file. Press **N**, **Enter**, or **Esc** to cancel. Existing projects are unaffected.
 
 Built-ins ship with the binary and cannot be deleted. Editing one saves a personal override. Deleting that override restores the built-in immediately.

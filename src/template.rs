@@ -213,6 +213,26 @@ impl Catalog {
         self.originals.entry(name.to_owned()).or_insert(previous);
     }
 
+    pub fn is_personal(&self, name: &str) -> bool {
+        self.originals.contains_key(name)
+    }
+
+    pub fn rename(&mut self, old: &str, new: &str) -> Result<()> {
+        ensure!(self.is_personal(old), "Cannot rename a built-in template");
+        self.validate_new_name(new)?;
+        let source = self.dir.join(format!("{old}.toml"));
+        let target = self.dir.join(format!("{new}.toml"));
+        // Unlike rename, linking cannot overwrite a file created since the catalog loaded.
+        fs::hard_link(&source, &target).with_context(|| format!("Cannot rename {old} to {new}"))?;
+        if let Err(error) = fs::remove_file(&source) {
+            fs::remove_file(&target).context("Rename incomplete: both template names remain")?;
+            return Err(error).with_context(|| format!("Cannot remove {}", source.display()));
+        }
+        let template = self.uninstall(old);
+        self.install(new, template);
+        Ok(())
+    }
+
     pub fn deletion_prompt(&self, name: &str) -> Option<String> {
         self.originals.get(name).map(|original| {
             if original.is_some() {
@@ -230,11 +250,15 @@ impl Catalog {
         );
         let path = self.dir.join(format!("{name}.toml"));
         fs::remove_file(&path).with_context(|| format!("Cannot delete {}", path.display()))?;
+        self.uninstall(name);
+        Ok(())
+    }
+
+    fn uninstall(&mut self, name: &str) -> Template {
+        let template = self.templates.remove(name).unwrap();
         if let Some(original) = self.originals.remove(name).unwrap() {
             self.templates.insert(name.to_owned(), original);
-        } else {
-            self.templates.remove(name);
         }
-        Ok(())
+        template
     }
 }
