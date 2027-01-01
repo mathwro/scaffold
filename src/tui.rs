@@ -129,6 +129,52 @@ fn template_index(catalog: &Catalog, name: &str) -> usize {
         .unwrap()
 }
 
+fn move_picker(
+    term: &mut DefaultTerminal,
+    catalog: &Catalog,
+    name: &str,
+    current: &str,
+) -> Result<Option<String>> {
+    let categories = catalog.category_names();
+    let default = catalog.default_category(name);
+    let mut index = categories.iter().position(|&c| c == current).unwrap();
+    let title = format!("Move {name}");
+    loop {
+        screen(
+            term,
+            &title,
+            "Up/Down select   Enter move   Esc cancel",
+            "",
+            |frame, area| {
+                let items = categories.iter().map(|&category| {
+                    let suffix = match (category == current, category == default) {
+                        (true, true) => " (current, default)",
+                        (true, false) => " (current)",
+                        (false, true) => " (default)",
+                        _ => "",
+                    };
+                    Line::from(vec![category.into(), suffix.dark_gray()])
+                });
+                select(
+                    frame,
+                    area,
+                    " Destination category ",
+                    List::new(items),
+                    index,
+                );
+            },
+        )?;
+        let Event::Key(key) = read()? else { continue };
+        match key.code {
+            Esc => return Ok(None),
+            Up => index = index.saturating_sub(1),
+            Down => index = (index + 1).min(categories.len() - 1),
+            Enter => return Ok(Some(categories[index].to_owned())),
+            _ => {}
+        }
+    }
+}
+
 fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
     let mut index = 0;
     let mut status = String::new();
@@ -139,7 +185,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
         screen(
             term,
             "New project",
-            "Up/Down browse  Tab category  Enter create  N new  E edit  C copy  Q quit\nI import project   T import TOML   X export TOML   R rename   D delete",
+            "Up/Down browse  Tab category  Enter create  G new category  M move  Q quit\nN new  E edit  C copy  R rename  D delete  I import project  T import  X export",
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
@@ -210,6 +256,32 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                         Ok(message) => message,
                         Err(e) => format!("{e:#}"),
                     };
+                }
+            }
+            Char('g') => {
+                if let Some(label) =
+                    prompt(term, "New category", "Category name", "", None, |value| {
+                        catalog.validate_new_category(value)
+                    })?
+                {
+                    status = match catalog.create_category(label.clone()) {
+                        Ok(()) => format!("Created {label}. Press M to move a template into it."),
+                        Err(e) => format!("Cannot create category: {e:#}"),
+                    };
+                }
+            }
+            Char('m') => {
+                if let Some(target) = move_picker(term, catalog, name, category)?
+                    && target != category
+                {
+                    let name = name.clone();
+                    match catalog.move_template(&name, &target) {
+                        Ok(()) => {
+                            index = template_index(catalog, &name);
+                            status = format!("Moved {name} to {target}");
+                        }
+                        Err(e) => status = format!("Cannot move template: {e:#}"),
+                    }
                 }
             }
             Char('x') => {

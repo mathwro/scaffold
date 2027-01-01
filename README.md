@@ -71,6 +71,12 @@ Use a new or empty directory. An existing `.git` entry is allowed, but Scaffold 
 | Modules | `lua-module`, `powershell-module` |
 | Personal | Your saved templates, including overrides of built-ins |
 
+Press **G** in the template browser to create a category. Names can include spaces and must be unique regardless of case. Empty categories appear in the move picker, not in the browser or `scaffold list`.
+
+Select a template and press **M**. Use **Up/Down** to choose a destination and **Enter** to move it, or **Esc** to cancel. Choose the category marked `default` to reset its placement. Moving a built-in does not create an override. Personal templates keep their category when renamed.
+
+Scaffold saves categories and assignments in `.categories.toml` inside the personal template directory. This layout is local and isn't included in template exports.
+
 ### Optional Docker support
 
 Use `--docker` or press **F2** on the project path screen to add a `Dockerfile` and `.dockerignore` for this project only. This is off by default. All language and module starters support it; `scaffold list` marks compatible templates. Scaffold writes files without running Docker.

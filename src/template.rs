@@ -1,3 +1,4 @@
+mod categories;
 mod import;
 
 use std::{
@@ -191,6 +192,7 @@ fn validate_paths<'a>(paths: impl Iterator<Item = &'a str>) -> Result<()> {
 pub struct Catalog {
     pub dir: PathBuf,
     pub templates: BTreeMap<String, Template>,
+    categories: categories::Categories,
     // Each personal template may shadow a built-in that deletion should restore.
     originals: BTreeMap<String, Option<Template>>,
 }
@@ -207,23 +209,11 @@ fn validate_name(name: &str) -> Result<()> {
 }
 
 impl Catalog {
-    pub fn grouped(&self) -> Vec<(&'static str, &String)> {
+    pub fn grouped(&self) -> Vec<(&str, &String)> {
         let mut rows: Vec<_> = self
             .templates
             .keys()
-            .map(|name| {
-                let category = if self.is_personal(name) {
-                    "Personal"
-                } else {
-                    match name.as_str() {
-                        "basic" => "General",
-                        "terraform" => "Infrastructure",
-                        "lua-module" | "powershell-module" => "Modules",
-                        _ => "Languages",
-                    }
-                };
-                (category, name)
-            })
+            .map(|name| (self.category(name), name))
             .collect();
         rows.sort_by_key(|&(category, _)| category);
         rows
@@ -244,9 +234,14 @@ impl Catalog {
             .map(PathBuf::from)
             .or_else(|| dirs::config_dir().map(|dir| dir.join("scaffold")))
             .context("No configuration directory found; set SCAFFOLD_HOME")?;
-        let dir = home.join("templates");
+        Self::load_from(home.join("templates"))
+    }
+
+    fn load_from(dir: PathBuf) -> Result<Self> {
         let templates = toml::from_str(include_str!("builtins.toml"))?;
         let mut catalog = Self {
+            categories: categories::Categories::load(&dir)
+                .with_context(|| format!("Cannot load {}", dir.join(categories::FILE).display()))?,
             dir,
             templates,
             originals: BTreeMap::new(),
@@ -258,7 +253,8 @@ impl Catalog {
         };
         for entry in entries {
             let path = entry?.path();
-            if path.extension().is_none_or(|ext| ext != "toml") {
+            if path.ends_with(categories::FILE) || path.extension().is_none_or(|ext| ext != "toml")
+            {
                 continue;
             }
             let name = path
@@ -328,7 +324,7 @@ impl Catalog {
         let target = self.dir.join(format!("{new}.toml"));
         // Unlike rename, linking cannot overwrite a file created since the catalog loaded.
         fs::hard_link(&source, &target).with_context(|| format!("Cannot rename {old} to {new}"))?;
-        if let Err(error) = fs::remove_file(&source) {
+        if let Err(error) = self.unlink_personal(old, &source, Some(new)) {
             fs::remove_file(&target).context("Rename incomplete: both template names remain")?;
             return Err(error).with_context(|| format!("Cannot remove {}", source.display()));
         }
@@ -353,7 +349,8 @@ impl Catalog {
             "Cannot delete a built-in template"
         );
         let path = self.dir.join(format!("{name}.toml"));
-        fs::remove_file(&path).with_context(|| format!("Cannot delete {}", path.display()))?;
+        self.unlink_personal(name, &path, None)
+            .with_context(|| format!("Cannot delete {}", path.display()))?;
         self.uninstall(name);
         Ok(())
     }
@@ -372,13 +369,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn category_moves_survive_reload_without_creating_overrides() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let load = || Catalog::load_from(tmp.path().join("templates"));
+        let mut catalog = load()?;
+        catalog.create_category("Side Projects".into())?;
+        let mut catalog = load()?;
+        assert!(catalog.create_category("side projects".into()).is_err());
+        assert!(catalog.create_category("Languages".into()).is_err());
+        catalog.move_template("rust", "Side Projects")?;
+        let mut catalog = load()?;
+        assert_eq!(catalog.category("rust"), "Side Projects");
+        assert!(!catalog.is_personal("rust"));
+        assert!(!catalog.dir.join("rust.toml").exists());
+        catalog.move_template("rust", "Languages")?;
+        assert_eq!(load()?.category("rust"), "Languages");
+        Ok(())
+    }
+
+    #[test]
+    fn personal_placement_follows_rename_but_not_reuse_of_a_deleted_name() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let load = || Catalog::load_from(tmp.path().join("templates"));
+        let mut catalog = load()?;
+        let template = catalog.templates["basic"].clone();
+        catalog.save("first", &template)?;
+        catalog.move_template("first", "Modules")?;
+        catalog.rename("first", "second")?;
+        let mut catalog = load()?;
+        assert_eq!(catalog.category("second"), "Modules");
+        catalog.delete("second")?;
+        catalog.save("second", &template)?;
+        assert_eq!(load()?.category("second"), "Personal");
+        Ok(())
+    }
+
+    #[test]
     fn export_preserves_template_data_and_never_replaces_files() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let mut catalog = Catalog {
-            dir: tmp.path().join("templates"),
-            templates: BTreeMap::new(),
-            originals: BTreeMap::new(),
-        };
+        let mut catalog = Catalog::load_from(tmp.path().join("templates"))?;
         let original = Template {
             env: Environment::Uv,
             dockerfile: Some("FROM python:3.14-slim\n".into()),
