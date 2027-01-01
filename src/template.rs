@@ -388,6 +388,22 @@ mod tests {
     }
 
     #[test]
+    fn stale_browser_cannot_overwrite_another_sessions_moves() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let load = || Catalog::load_from(tmp.path().join("templates"));
+        let mut first = load()?;
+        let mut stale = load()?;
+        first.create_category("Team".into())?;
+        first.move_template("rust", "Team")?;
+        assert!(stale.create_category("Other".into()).is_err());
+        assert!(stale.move_template("basic", "Modules").is_err());
+        let current = load()?;
+        assert_eq!(current.category("rust"), "Team");
+        assert_eq!(current.category("basic"), "General");
+        Ok(())
+    }
+
+    #[test]
     fn personal_placement_follows_rename_but_not_reuse_of_a_deleted_name() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let load = || Catalog::load_from(tmp.path().join("templates"));

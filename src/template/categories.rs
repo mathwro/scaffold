@@ -20,7 +20,7 @@ const DEFAULTS: [&str; 5] = [
     "Personal",
 ];
 
-#[derive(Clone, Default, Deserialize, Serialize)]
+#[derive(Default, Deserialize, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Categories {
     custom: BTreeSet<String>,
@@ -53,8 +53,24 @@ impl Categories {
             .chain(self.custom.iter().map(String::as_str))
     }
 
-    fn save(&self, dir: &Path) -> Result<()> {
+    // Lock a stable sibling: saving atomically replaces the metadata file itself.
+    fn begin_update(&self, dir: &Path) -> Result<(fs::File, Self)> {
         fs::create_dir_all(dir)?;
+        let lock = fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join(".categories.lock"))?;
+        lock.try_lock().context("Categories are busy. Try again.")?;
+        let current = Self::load(dir)?;
+        ensure!(
+            current == *self,
+            "Categories changed in another session. Reopen Scaffold."
+        );
+        Ok((lock, current))
+    }
+
+    fn save(&self, dir: &Path) -> Result<()> {
         let mut file = NamedTempFile::new_in(dir)?;
         file.write_all(toml::to_string_pretty(self)?.as_bytes())?;
         file.persist(dir.join(FILE))?;
@@ -111,7 +127,7 @@ impl Catalog {
 
     pub fn create_category(&mut self, name: String) -> Result<()> {
         self.validate_new_category(&name)?;
-        let mut next = self.categories.clone();
+        let (_lock, mut next) = self.categories.begin_update(&self.dir)?;
         next.custom.insert(name);
         next.save(&self.dir)?;
         self.categories = next;
@@ -130,7 +146,7 @@ impl Catalog {
         if self.category(name) == category {
             return Ok(());
         }
-        let mut next = self.categories.clone();
+        let (_lock, mut next) = self.categories.begin_update(&self.dir)?;
         if category == self.default_category(name) {
             next.assignments.remove(name);
         } else {
@@ -149,12 +165,11 @@ impl Catalog {
         path: &Path,
         renamed: Option<&str>,
     ) -> Result<()> {
-        if !self.categories.assignments.contains_key(name) {
+        let (_lock, mut next) = self.categories.begin_update(&self.dir)?;
+        let Some(category) = next.assignments.remove(name) else {
             fs::remove_file(path)?;
             return Ok(());
-        }
-        let mut next = self.categories.clone();
-        let category = next.assignments.remove(name).unwrap();
+        };
         if let Some(new) = renamed {
             next.assignments.insert(new.to_owned(), category);
         }
