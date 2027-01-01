@@ -15,7 +15,11 @@ use template::{Catalog, Environment};
 #[command(
     version,
     about,
-    after_help = "Run without arguments to open the interactive template browser and editor."
+    after_help = "Run without arguments to open the interactive template browser and editor.",
+    after_long_help = concat!(
+        "Run without arguments to open the interactive template browser and editor.\n\n",
+        include_str!("../LICENSE")
+    )
 )]
 struct Cli {
     #[command(subcommand)]

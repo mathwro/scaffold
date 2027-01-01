@@ -4,7 +4,23 @@ Create a project from a starter template, optionally set up a Python virtual env
 
 ## Install and run
 
-With stable Rust and Cargo installed, run these commands from the repository root:
+**Windows (Scoop):**
+
+```powershell
+scoop bucket add mathwro https://github.com/mathwro/homebrew-tools
+scoop install mathwro/scaffold
+```
+
+**macOS or Linux (Homebrew):**
+
+```sh
+brew tap mathwro/tools
+brew install mathwro/tools/scaffold
+```
+
+Run `scaffold` to open the browser or `scaffold list` to see the available templates. Prebuilt binaries for AMD64 and ARM64 are also available on [GitHub Releases](https://github.com/mathwro/scaffold/releases).
+
+**From source:** With stable Rust and Cargo installed, run these commands from the repository root:
 
 ```sh
 cargo install --path . --locked
@@ -133,3 +149,9 @@ env = "none"
 ```
 
 In file contents, `{{name}}` becomes the directory name (`My Notes`) and `{{slug}}` becomes a lowercase, hyphen-separated identifier (`my-notes`). You can also use `{{slug}}` in paths, such as `{{slug}}.csproj`. An empty string creates an empty file. Use `/` for nested paths on every platform. Paths cannot escape the project or write inside `.git` or `.venv`.
+
+## Releasing
+
+The [shared release workflow](https://github.com/mathwro/homebrew-tools/blob/main/.github/workflows/release-tool.yml) uses `release.json` and requires an annotated tag on `main` matching the Cargo version. A prerelease tag such as `v0.1.0-rc.1` tests all six builds without publishing. After it passes, update `Cargo.toml` and `Cargo.lock` to the stable version and push the matching tag, such as `v0.1.0`.
+
+Stable tags publish through the `release` environment. Treat published archives and `checksums.txt` as immutable; ship fixes under a new version. The `DISTRIBUTION_DISPATCH_TOKEN` Actions secret authorizes notification of `mathwro/homebrew-tools`, which verifies the assets and opens a single Scoop and Homebrew update PR.

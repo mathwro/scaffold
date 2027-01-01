@@ -1,8 +1,10 @@
 [package]
 name = "scaffold"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 edition = "2024"
 description = "Create projects from built-in or personal templates"
+license = "MIT"
+repository = "https://github.com/mathwro/scaffold"
 
 [dependencies]
 anyhow = "1"

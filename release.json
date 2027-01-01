@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "package": "scaffold",
+  "binary": "scaffold",
+  "adapter": "rust"
+}
