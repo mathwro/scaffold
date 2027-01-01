@@ -1,0 +1,408 @@
+use std::{
+    io::{self, IsTerminal},
+    path::Path,
+};
+
+use anyhow::{Result, ensure};
+use ratatui::{
+    DefaultTerminal, Frame,
+    crossterm::{
+        event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
+        execute,
+    },
+    layout::{
+        Constraint::{Length, Min, Percentage},
+        Layout, Rect,
+    },
+    style::{Style, Stylize},
+    text::Line,
+    widgets::{Block, List, ListState, Paragraph, Wrap},
+};
+use ratatui_textarea::{CursorMove, TextArea};
+
+use crate::{
+    project,
+    template::{self, Catalog, Environment, Template},
+};
+use KeyCode::{Char, Down, Enter, Esc, Up};
+
+pub fn run(catalog: &mut Catalog) -> Result<()> {
+    ensure!(
+        io::stdin().is_terminal() && io::stdout().is_terminal(),
+        "Interactive mode needs a terminal; use 'scaffold --help' for CLI commands"
+    );
+    ratatui::run(|term| {
+        let paste = execute!(io::stdout(), event::EnableBracketedPaste).is_ok();
+        let result = browse(term, catalog);
+        if paste {
+            execute!(io::stdout(), event::DisableBracketedPaste)?;
+        }
+        result
+    })
+}
+
+fn read() -> Result<Event> {
+    loop {
+        match event::read()? {
+            Event::Key(key) if key.kind == KeyEventKind::Release => continue,
+            // Windows reports AltGr characters such as {, } and \ as Ctrl+Alt.
+            Event::Key(mut key)
+                if matches!(key.code, Char(_))
+                    && key
+                        .modifiers
+                        .contains(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                key.modifiers
+                    .remove(KeyModifiers::CONTROL | KeyModifiers::ALT);
+                return Ok(Event::Key(key));
+            }
+            Event::Key(key)
+                if key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
+                return Ok(Event::Key(KeyEvent::from(Esc)));
+            }
+            other => return Ok(other),
+        }
+    }
+}
+
+fn screen(
+    term: &mut DefaultTerminal,
+    title: &str,
+    hints: &str,
+    status: &str,
+    render: impl FnOnce(&mut Frame, Rect),
+) -> Result<()> {
+    term.draw(|frame| {
+        let [header, body, notice, footer] =
+            Layout::vertical([Length(2), Min(1), Length(2), Length(2)]).areas(frame.area());
+        let heading = Line::from(vec![
+            " scaffold ".black().on_cyan().bold(),
+            "  /  ".dark_gray(),
+            title.bold(),
+        ]);
+        frame.render_widget(heading, header);
+        render(frame, body);
+        frame.render_widget(
+            Paragraph::new(status).yellow().wrap(Wrap { trim: true }),
+            notice,
+        );
+        frame.render_widget(
+            Paragraph::new(hints).cyan().wrap(Wrap { trim: true }),
+            footer,
+        );
+    })?;
+    Ok(())
+}
+
+fn select<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    title: &str,
+    items: impl Iterator<Item = &'a String>,
+    index: usize,
+) {
+    let list = List::new(items.map(String::as_str))
+        .block(Block::bordered().title(title).cyan())
+        .highlight_symbol("> ")
+        .highlight_style(Style::new().black().on_cyan().bold());
+    frame.render_stateful_widget(
+        list,
+        area,
+        &mut ListState::default().with_selected(Some(index)),
+    );
+}
+
+fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
+    let mut index = 0;
+    let mut status = String::new();
+    loop {
+        let (name, template) = catalog.templates.iter().nth(index).unwrap();
+        screen(
+            term,
+            "New project",
+            "Up/Down browse   Enter create project   N new template   E edit   C copy   Q quit",
+            &status,
+            |frame, area| {
+                let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
+                select(frame, left, " Templates ", catalog.templates.keys(), index);
+                let files = List::new(template.files.keys().map(String::as_str)).block(
+                    Block::bordered()
+                        .title(format!(" {name} / {} files ", template.files.len()))
+                        .title_bottom(format!(" Python env: {} ", template.env.label())),
+                );
+                frame.render_widget(files, right);
+            },
+        )?;
+        let Event::Key(key) = read()? else { continue };
+        status.clear();
+        match key.code {
+            Esc | Char('q') => return Ok(()),
+            Up => index = index.saturating_sub(1),
+            Down => index = (index + 1).min(catalog.templates.len() - 1),
+            Enter => {
+                let mut env = template.env;
+                if let Some(path) = prompt(
+                    term,
+                    &format!("Create from {name}"),
+                    "New or empty project directory",
+                    "",
+                    Some(&mut env),
+                    |_| Ok(()),
+                )? {
+                    screen(
+                        term,
+                        "Creating project",
+                        "",
+                        &format!("Creating {path}  /  Python env: {}", env.label()),
+                        |_, _| {},
+                    )?;
+                    status = match project::create(Path::new(&path), template, env) {
+                        Ok(message) => message,
+                        Err(e) => format!("{e:#}"),
+                    };
+                }
+            }
+            Char('n' | 'e' | 'c') => {
+                let target = if key.code == Char('e') {
+                    name.clone()
+                } else {
+                    let Some(new_name) =
+                        prompt(term, "New template", "Template name", "", None, |value| {
+                            template::validate_name(value)?;
+                            ensure!(
+                                !catalog.templates.contains_key(value),
+                                "That template already exists"
+                            );
+                            Ok(())
+                        })?
+                    else {
+                        continue;
+                    };
+                    new_name
+                };
+                let draft = if key.code == Char('n') {
+                    Template::default()
+                } else {
+                    template.clone()
+                };
+                if edit_template(term, catalog, &target, draft)? {
+                    index = catalog.templates.keys().position(|n| n == &target).unwrap();
+                    status = format!("Saved {target} to your personal templates");
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn prompt(
+    term: &mut DefaultTerminal,
+    title: &str,
+    label: &str,
+    initial: &str,
+    mut env: Option<&mut Environment>,
+    validate: impl Fn(&str) -> Result<()>,
+) -> Result<Option<String>> {
+    let mut input = TextArea::new(vec![initial.to_owned()]);
+    input.move_cursor(CursorMove::End);
+    input.set_cursor_line_style(Style::default());
+    input.set_block(Block::bordered().title(format!(" {label} ")).cyan());
+    let mut error = String::new();
+    let hints = if env.is_some() {
+        "Tab cycle Python env   Enter create project   Esc cancel"
+    } else {
+        "Enter accept   Esc cancel"
+    };
+    loop {
+        screen(term, title, hints, &error, |frame, area| {
+            let [field, info] = Layout::vertical([Length(3), Min(1)]).areas(area);
+            frame.render_widget(&input, field);
+            if let Some(value) = &env {
+                frame.render_widget(
+                    Line::from(vec![" Python .venv: ".into(), value.label().cyan().bold()]),
+                    info,
+                );
+            }
+        })?;
+        match read()? {
+            Event::Key(key) => match key.code {
+                Esc => return Ok(None),
+                Enter => {
+                    let value = input.lines()[0].trim();
+                    if value.is_empty() {
+                        error = format!("Enter a value for {label}");
+                    } else if let Err(e) = validate(value) {
+                        error = e.to_string();
+                    } else {
+                        return Ok(Some(value.to_owned()));
+                    }
+                }
+                KeyCode::Tab => {
+                    if let Some(value) = &mut env {
+                        **value = value.next();
+                    }
+                }
+                _ if !key
+                    .modifiers
+                    .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    input.input(key);
+                }
+                _ => {}
+            },
+            Event::Paste(text) => {
+                input.insert_str(text.lines().next().unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+}
+
+fn edit_template(
+    term: &mut DefaultTerminal,
+    catalog: &mut Catalog,
+    name: &str,
+    mut draft: Template,
+) -> Result<bool> {
+    let title = format!("Edit template / {name}");
+    let mut index = 0;
+    let mut status = String::new();
+    loop {
+        let selected = draft.files.iter().nth(index);
+        screen(
+            term,
+            &title,
+            "Up/Down select   Enter edit   A add   R rename   D remove   V env   S save template   Esc cancel",
+            &status,
+            |frame, area| {
+                let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
+                select(frame, left, " Files ", draft.files.keys(), index);
+                let preview = selected.map_or(
+                    "Press A to add a file.\nUse / for nested paths.",
+                    |(_, text)| text.as_str(),
+                );
+                frame.render_widget(
+                    Paragraph::new(preview).block(
+                        Block::bordered()
+                            .title(" Preview ")
+                            .title_bottom(format!(" Python env: {} ", draft.env.label())),
+                    ),
+                    right,
+                );
+            },
+        )?;
+        let Event::Key(key) = read()? else { continue };
+        status.clear();
+        match key.code {
+            Esc => {
+                if confirm(term, "Discard this template draft?")? {
+                    return Ok(false);
+                }
+            }
+            Up => index = index.saturating_sub(1),
+            Down => index = (index + 1).min(draft.files.len().saturating_sub(1)),
+            Char('v') => draft.env = draft.env.next(),
+            Char('s') => match catalog.save(name, &draft) {
+                Ok(()) => return Ok(true),
+                Err(e) => status = format!("Save failed: {e:#}"),
+            },
+            Char('a' | 'r') => {
+                let old = if key.code == Char('r') {
+                    let Some((path, _)) = selected else { continue };
+                    Some(path.clone())
+                } else {
+                    None
+                };
+                let Some(path) = prompt(
+                    term,
+                    &title,
+                    "Relative file path",
+                    old.as_deref().unwrap_or_default(),
+                    None,
+                    |path| draft.validate_path(path, old.as_deref()),
+                )?
+                else {
+                    continue;
+                };
+                let body = if let Some(old) = old {
+                    draft.files.remove(&old).unwrap()
+                } else if let Some(body) = edit_body(term, &path, "")? {
+                    body
+                } else {
+                    continue;
+                };
+                draft.files.insert(path.clone(), body);
+                index = draft.files.keys().position(|p| p == &path).unwrap();
+            }
+            Enter => {
+                if let Some((path, text)) = selected
+                    && let Some(body) = edit_body(term, path, text)?
+                {
+                    draft.files.insert(path.clone(), body);
+                }
+            }
+            Char('d') => {
+                if let Some((path, _)) = selected
+                    && confirm(term, &format!("Remove {path} from draft?"))?
+                {
+                    draft.files.remove(&path.clone());
+                    index = index.min(draft.files.len().saturating_sub(1));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn confirm(term: &mut DefaultTerminal, question: &str) -> Result<bool> {
+    loop {
+        screen(
+            term,
+            "Confirm",
+            "Y confirm   Any other key cancel",
+            "",
+            |frame, area| {
+                frame.render_widget(
+                    Paragraph::new(question).yellow().wrap(Wrap { trim: true }),
+                    area,
+                )
+            },
+        )?;
+        if let Event::Key(key) = read()? {
+            return Ok(key.code == Char('y'));
+        }
+    }
+}
+
+fn edit_body(term: &mut DefaultTerminal, path: &str, text: &str) -> Result<Option<String>> {
+    let mut editor = TextArea::new(text.split('\n').map(str::to_owned).collect());
+    editor.set_line_number_style(Style::new().dark_gray());
+    editor.set_cursor_line_style(Style::default());
+    editor.set_block(Block::bordered().title(format!(" {path} ")));
+    loop {
+        screen(
+            term,
+            "Edit file",
+            "Ctrl+S or F2 apply to draft   Esc cancel",
+            "{{name}} directory name   {{slug}} lowercase package name",
+            |frame, area| frame.render_widget(&editor, area),
+        )?;
+        match read()? {
+            Event::Key(key) if key.code == Esc => return Ok(None),
+            Event::Key(key)
+                if key.code == KeyCode::F(2)
+                    || (key.code == Char('s') && key.modifiers.contains(KeyModifiers::CONTROL)) =>
+            {
+                return Ok(Some(editor.lines().join("\n")));
+            }
+            Event::Key(key) => {
+                editor.input(key);
+            }
+            Event::Paste(text) => {
+                editor.insert_str(text);
+            }
+            _ => {}
+        }
+    }
+}

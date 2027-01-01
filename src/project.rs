@@ -1,0 +1,126 @@
+use std::{
+    fs::{self, File},
+    io::{ErrorKind, Write},
+    path::Path,
+    process::Command,
+};
+
+use anyhow::{Context, Result, ensure};
+
+use crate::template::{Environment, Template};
+
+pub fn create(destination: &Path, template: &Template, env: Environment) -> Result<String> {
+    ensure!(!destination.as_os_str().is_empty(), "Enter a project path");
+    ensure!(
+        !template.files.is_empty() || env != Environment::None,
+        "Nothing to create"
+    );
+    let root = std::path::absolute(destination)?;
+    let name = root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .context("Use a named project directory")?;
+    let slug = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+        .to_ascii_lowercase();
+    ensure!(
+        !slug.is_empty()
+            || !template
+                .files
+                .values()
+                .any(|text| text.contains("{{slug}}")),
+        "Project name needs an ASCII letter or digit for the package name"
+    );
+
+    fs::create_dir_all(&root).with_context(|| format!("Cannot create {}", root.display()))?;
+    for entry in fs::read_dir(&root)? {
+        ensure!(
+            entry?.file_name() == ".git",
+            "{} is not empty; choose a new or empty directory",
+            root.display()
+        );
+    }
+    if env != Environment::None {
+        create_env(&root.join(".venv"), env)?;
+    }
+    for (path, body) in &template.files {
+        let target = root.join(path);
+        fs::create_dir_all(target.parent().unwrap())?;
+        let mut file = File::create_new(&target)
+            .with_context(|| format!("Cannot create {}", target.display()))?;
+        let rendered;
+        let content = if body.contains("{{") {
+            rendered = body.replace("{{slug}}", &slug).replace("{{name}}", name);
+            &rendered
+        } else {
+            body
+        };
+        file.write_all(content.as_bytes())
+            .with_context(|| format!("Cannot write {}", target.display()))?;
+    }
+    let mut message = format!(
+        "Created {} ({} files)",
+        root.display(),
+        template.files.len()
+    );
+    if env != Environment::None {
+        message.push_str(&format!(" with .venv via {}", env.label()));
+    }
+    Ok(message)
+}
+
+fn create_env(path: &Path, env: Environment) -> Result<()> {
+    // Reserve the directory first: neither backend should touch an existing environment.
+    fs::create_dir(path).with_context(|| format!("Cannot create {}", path.display()))?;
+    let result = match env {
+        Environment::Uv => Command::new("uv")
+            .args(["venv", "--no-project", "--no-config"])
+            .arg(path)
+            .output(),
+        Environment::Venv => {
+            let run = |program: &str| {
+                Command::new(program)
+                    .args(["-I", "-m", "venv"])
+                    .arg(path)
+                    .output()
+            };
+            if cfg!(windows) {
+                run("python")
+            } else {
+                match run("python3") {
+                    Err(e) if e.kind() == ErrorKind::NotFound => run("python"),
+                    result => result,
+                }
+            }
+        }
+        Environment::None => unreachable!(),
+    };
+    let output = result
+        .inspect_err(|_| {
+            let _ = fs::remove_dir(path);
+        })
+        .with_context(|| {
+            format!(
+                "Cannot start {}; install {} or use --env none",
+                env.label(),
+                if env == Environment::Uv {
+                    "uv"
+                } else {
+                    "Python 3"
+                }
+            )
+        })?;
+    ensure!(
+        output.status.success(),
+        "{} failed ({}); check {} for partial files: {}{}",
+        env.label(),
+        output.status,
+        path.display(),
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    Ok(())
+}

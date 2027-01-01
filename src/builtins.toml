@@ -1,0 +1,135 @@
+[basic.files]
+"README.md" = "# {{name}}\n"
+".gitignore" = ".env\n"
+
+[c.files]
+"README.md" = "# {{name}}\n\nBuild with `cc main.c -o app`.\n"
+".gitignore" = "/app\n/app.exe\n"
+"main.c" = '''
+#include <stdio.h>
+
+int main(void) {
+    puts("Hello, world!");
+    return 0;
+}
+'''
+
+[cpp.files]
+"README.md" = "# {{name}}\n\nBuild with `c++ main.cpp -o app`.\n"
+".gitignore" = "/app\n/app.exe\n"
+"main.cpp" = '''
+#include <iostream>
+
+int main() {
+    std::cout << "Hello, world!\n";
+}
+'''
+
+[go.files]
+"README.md" = "# {{name}}\n\nRun `go run .`.\n"
+".gitignore" = "/{{slug}}\n/{{slug}}.exe\n"
+"go.mod" = "module example.com/{{slug}}\n\ngo 1.22\n"
+"main.go" = '''
+package main
+
+import "fmt"
+
+func main() {
+	fmt.Println("Hello, world!")
+}
+'''
+
+[java.files]
+"README.md" = "# {{name}}\n\nRun `java Main.java` with JDK 11 or later.\n"
+".gitignore" = "*.class\n"
+"Main.java" = '''
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("Hello, world!");
+    }
+}
+'''
+
+[node.files]
+"README.md" = "# {{name}}\n\nRun `npm start`.\n"
+".gitignore" = "node_modules/\n.env\n"
+"package.json" = '''
+{
+  "name": "{{slug}}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": { "start": "node src/index.js" }
+}
+'''
+"src/index.js" = "console.log(\"Hello, world!\");\n"
+
+[python.files]
+"README.md" = "# {{name}}\n\nRun `python main.py`.\n"
+".gitignore" = ".venv/\n__pycache__/\n*.py[cod]\n.env\n"
+"pyproject.toml" = '''
+[project]
+name = "{{slug}}"
+version = "0.1.0"
+dependencies = []
+'''
+"main.py" = '''
+def main():
+    print("Hello, world!")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+[ruby.files]
+"README.md" = "# {{name}}\n\nRun `ruby main.rb`.\n"
+".gitignore" = ".bundle/\nvendor/bundle/\n.env\n"
+"main.rb" = "puts 'Hello, world!'\n"
+
+[rust.files]
+"README.md" = "# {{name}}\n\nRun `cargo run`.\n"
+".gitignore" = "/target/\n"
+"Cargo.toml" = '''
+[package]
+name = "{{slug}}"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+'''
+"src/main.rs" = '''
+fn main() {
+    println!("Hello, world!");
+}
+'''
+
+[typescript.files]
+"README.md" = "# {{name}}\n\nRun `npm install`, then `npm start`.\n"
+".gitignore" = "node_modules/\ndist/\n.env\n"
+"package.json" = '''
+{
+  "name": "{{slug}}",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": { "build": "tsc", "start": "npm run build && node dist/index.js" },
+  "devDependencies": { "typescript": "^5.8.0" }
+}
+'''
+"tsconfig.json" = '''
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "strict": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": ["src"]
+}
+'''
+"src/index.ts" = '''
+const greeting: string = "Hello, world!";
+console.log(greeting);
+'''
