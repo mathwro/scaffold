@@ -14,6 +14,64 @@ fn scaffold(dir: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
+fn docker_is_opt_in_and_uses_the_generated_project_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let output = scaffold(dir, &["new", "My Console", "-t", "csharp", "--docker"]);
+    assert!(output.status.success(), "{output:?}");
+    let project = dir.join("My Console");
+    let dockerfile = fs::read_to_string(project.join("Dockerfile")).unwrap();
+    assert!(project.join("my-console.csproj").is_file());
+    assert!(dockerfile.contains("my-console.csproj"));
+    assert!(dockerfile.contains("my-console.dll"));
+    assert!(project.join(".dockerignore").is_file());
+
+    let output = scaffold(dir, &["new", "My Module", "-t", "powershell-module"]);
+    assert!(output.status.success(), "{output:?}");
+    let module = dir.join("My Module");
+    assert!(!module.join("Dockerfile").exists());
+    assert!(!module.join(".dockerignore").exists());
+    assert!(module.join("my-module.psm1").is_file());
+    assert!(
+        fs::read_to_string(module.join("my-module.psd1"))
+            .unwrap()
+            .contains("my-module.psm1")
+    );
+}
+
+#[test]
+fn unsupported_docker_and_rendered_path_conflicts_do_not_create_partial_projects() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir_all(dir.join("config/templates")).unwrap();
+    fs::write(
+        dir.join("config/templates/custom.toml"),
+        r#"dockerfile = "FROM scratch"
+[files]
+"Dockerfile" = "FROM busybox"
+"{{slug}}.txt" = "generated"
+"duplicate.txt" = "existing"
+"#,
+    )
+    .unwrap();
+    for args in [
+        &["new", "base", "--docker"][..],
+        &["new", "conflict", "-t", "custom", "--docker"],
+        &["new", "duplicate", "-t", "custom"],
+    ] {
+        let output = scaffold(dir, args);
+        assert!(!output.status.success(), "{output:?}");
+        assert!(!dir.join(args[1]).exists());
+    }
+    let output = scaffold(dir, &["new", "plain", "-t", "custom"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(dir.join("plain/Dockerfile")).unwrap(),
+        "FROM busybox"
+    );
+}
+
+#[test]
 fn imports_a_reusable_snapshot_without_local_files_or_build_artifacts() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

@@ -13,6 +13,7 @@ pub fn create(
     destination: &Path,
     template: &Template,
     env: Environment,
+    docker: bool,
     want_git: impl FnOnce() -> Result<bool>,
 ) -> Result<String> {
     ensure!(!destination.as_os_str().is_empty(), "Enter a project path");
@@ -40,6 +41,8 @@ pub fn create(
         "Project name needs an ASCII letter or digit for the package name"
     );
 
+    let entries = template.entries(&slug, docker)?;
+    let count = entries.len();
     fs::create_dir_all(&root).with_context(|| format!("Cannot create {}", root.display()))?;
     for entry in fs::read_dir(&root)? {
         ensure!(
@@ -51,8 +54,8 @@ pub fn create(
     if env != Environment::None {
         create_env(&root.join(".venv"), env)?;
     }
-    for (path, body) in &template.files {
-        let target = root.join(path);
+    for (path, body) in entries {
+        let target = root.join(path.as_ref());
         if path.ends_with('/') {
             fs::create_dir_all(&target)
                 .with_context(|| format!("Cannot create {}", target.display()))?;
@@ -71,11 +74,7 @@ pub fn create(
         file.write_all(content.as_bytes())
             .with_context(|| format!("Cannot write {}", target.display()))?;
     }
-    let mut message = format!(
-        "Created {} ({} entries)",
-        root.display(),
-        template.files.len()
-    );
+    let mut message = format!("Created {} ({count} entries)", root.display());
     if env != Environment::None {
         message.push_str(&format!(" with .venv via {}", env.label()));
     }

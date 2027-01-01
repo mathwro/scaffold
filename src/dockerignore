@@ -1,0 +1,13 @@
+**/.git
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/.venv
+**/__pycache__
+**/node_modules
+**/bin
+**/obj
+**/dist
+**/target
+**/*.log

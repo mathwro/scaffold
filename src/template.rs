@@ -1,6 +1,7 @@
 mod import;
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashSet},
     env, fs,
     io::{ErrorKind, Write},
@@ -44,6 +45,8 @@ impl Environment {
 pub struct Template {
     #[serde(default)]
     pub env: Environment,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dockerfile: Option<String>,
     pub files: BTreeMap<String, String>,
 }
 
@@ -66,6 +69,48 @@ impl Template {
             file.persist_noclobber(path)?;
         }
         Ok(())
+    }
+
+    pub fn dockerfile(&self) -> Option<&str> {
+        self.dockerfile.as_deref().filter(|recipe| {
+            !recipe.trim().is_empty()
+                && !self.files.keys().any(|path| {
+                    let root = path.split('/').next().unwrap();
+                    root.eq_ignore_ascii_case("Dockerfile")
+                        || root.eq_ignore_ascii_case(".dockerignore")
+                })
+        })
+    }
+
+    pub fn entries(&self, slug: &str, docker: bool) -> Result<Vec<(Cow<'_, str>, &str)>> {
+        let mut entries = Vec::with_capacity(self.files.len() + if docker { 2 } else { 0 });
+        for (path, body) in &self.files {
+            let path = if path.contains("{{slug}}") {
+                ensure!(
+                    !slug.is_empty(),
+                    "Project name needs an ASCII letter or digit for file names"
+                );
+                Cow::Owned(path.replace("{{slug}}", slug))
+            } else {
+                Cow::Borrowed(path.as_str())
+            };
+            entries.push((path, body.as_str()));
+        }
+        if docker {
+            let recipe = self
+                .dockerfile()
+                .context("No optional Dockerfile available for this template")?;
+            entries.push((Cow::Borrowed("Dockerfile"), recipe));
+            entries.push((Cow::Borrowed(".dockerignore"), include_str!("dockerignore")));
+        }
+        // Expansion can turn two distinct template paths into the same file.
+        if entries
+            .iter()
+            .any(|(path, _)| matches!(path, Cow::Owned(_)))
+        {
+            validate_paths(entries.iter().map(|(path, _)| path.as_ref()))?;
+        }
+        Ok(entries)
     }
 
     pub fn is_python(&self) -> bool {
@@ -162,6 +207,28 @@ fn validate_name(name: &str) -> Result<()> {
 }
 
 impl Catalog {
+    pub fn grouped(&self) -> Vec<(&'static str, &String)> {
+        let mut rows: Vec<_> = self
+            .templates
+            .keys()
+            .map(|name| {
+                let category = if self.is_personal(name) {
+                    "Personal"
+                } else {
+                    match name.as_str() {
+                        "basic" => "General",
+                        "terraform" => "Infrastructure",
+                        "lua-module" | "powershell-module" => "Modules",
+                        _ => "Languages",
+                    }
+                };
+                (category, name)
+            })
+            .collect();
+        rows.sort_by_key(|&(category, _)| category);
+        rows
+    }
+
     pub fn validate_new_name(&self, name: &str) -> Result<()> {
         validate_name(name)?;
         ensure!(
@@ -314,6 +381,7 @@ mod tests {
         };
         let original = Template {
             env: Environment::Uv,
+            dockerfile: Some("FROM python:3.14-slim\n".into()),
             files: BTreeMap::from([
                 ("cache/".into(), String::new()),
                 ("src/app.py".into(), "print('{{name}}')\n".into()),
@@ -323,6 +391,7 @@ mod tests {
         let exported = catalog.export("app", tmp.path())?;
         let imported = Template::from_file(&exported)?;
         assert_eq!(imported.env, original.env);
+        assert_eq!(imported.dockerfile(), original.dockerfile());
         assert_eq!(imported.files, original.files);
 
         fs::write(&exported, "keep this")?;

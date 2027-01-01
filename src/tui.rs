@@ -16,7 +16,7 @@ use ratatui::{
     },
     style::{Style, Stylize},
     text::Line,
-    widgets::{Block, List, ListState, Paragraph, Wrap},
+    widgets::{Block, List, ListItem, ListState, Paragraph, Wrap},
 };
 use ratatui_textarea::{CursorMove, TextArea};
 
@@ -95,15 +95,10 @@ fn screen(
     Ok(())
 }
 
-fn select<'a>(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    items: impl Iterator<Item = &'a String>,
-    index: usize,
-) {
-    let list = List::new(items.map(String::as_str))
+fn select<'a>(frame: &mut Frame, area: Rect, title: &'a str, items: List<'a>, index: usize) {
+    let list = items
         .block(Block::bordered().title(title).cyan())
+        .scroll_padding(1)
         .highlight_symbol("> ")
         .highlight_style(Style::new().black().on_cyan().bold());
     frame.render_stateful_widget(
@@ -121,19 +116,47 @@ fn with_env<'a>(block: Block<'a>, template: &Template) -> Block<'a> {
     }
 }
 
+struct ProjectOptions {
+    env: Option<Environment>,
+    docker: Option<bool>,
+}
+
+fn template_index(catalog: &Catalog, name: &str) -> usize {
+    catalog
+        .grouped()
+        .iter()
+        .position(|(_, n)| *n == name)
+        .unwrap()
+}
+
 fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
     let mut index = 0;
     let mut status = String::new();
     loop {
-        let (name, template) = catalog.templates.iter().nth(index).unwrap();
+        let grouped = catalog.grouped();
+        let (category, name) = grouped[index];
+        let template = &catalog.templates[name];
         screen(
             term,
             "New project",
-            "Up/Down browse   Enter create project   N new   E edit   C copy   Q quit\nI import project   T import TOML   X export TOML   R rename   D delete",
+            "Up/Down browse  Tab category  Enter create  N new  E edit  C copy  Q quit\nI import project   T import TOML   X export TOML   R rename   D delete",
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
-                select(frame, left, " Templates ", catalog.templates.keys(), index);
+                let mut rows = Vec::new();
+                let mut section = "";
+                let mut active = 0;
+                for (i, &(group, label)) in grouped.iter().enumerate() {
+                    if section != group {
+                        rows.push(ListItem::new(group).yellow().bold());
+                        section = group;
+                    }
+                    if i == index {
+                        active = rows.len();
+                    }
+                    rows.push(ListItem::new(label.as_str()));
+                }
+                select(frame, left, " Templates ", List::new(rows), active);
                 let files = List::new(template.files.keys().map(String::as_str)).block(with_env(
                     Block::bordered().title(format!(" {name} / {} entries ", template.files.len())),
                     template,
@@ -146,15 +169,23 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
         match key.code {
             Esc | Char('q') => return Ok(()),
             Up => index = index.saturating_sub(1),
-            Down => index = (index + 1).min(catalog.templates.len() - 1),
+            Down => index = (index + 1).min(grouped.len() - 1),
+            KeyCode::Tab => {
+                index = (index + 1..grouped.len())
+                    .find(|&i| grouped[i].0 != category)
+                    .unwrap_or(0);
+            }
             Enter => {
-                let mut env = template.env;
+                let mut options = ProjectOptions {
+                    env: template.is_python().then_some(template.env),
+                    docker: template.dockerfile().map(|_| false),
+                };
                 if let Some(path) = prompt(
                     term,
                     &format!("Create from {name}"),
                     "New or empty project directory",
                     "",
-                    template.is_python().then_some(&mut env),
+                    Some(&mut options),
                     |_| Ok(()),
                 )? {
                     screen(
@@ -164,12 +195,18 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                         &format!("Creating {path}"),
                         |_, _| {},
                     )?;
-                    status = match project::create(Path::new(&path), template, env, || {
-                        confirm(
-                            term,
-                            &format!("Project created. Initialize a Git repository in {path}?"),
-                        )
-                    }) {
+                    status = match project::create(
+                        Path::new(&path),
+                        template,
+                        options.env.unwrap_or_default(),
+                        options.docker.unwrap_or_default(),
+                        || {
+                            confirm(
+                                term,
+                                &format!("Project created. Initialize a Git repository in {path}?"),
+                            )
+                        },
+                    ) {
                         Ok(message) => message,
                         Err(e) => format!("{e:#}"),
                     };
@@ -213,7 +250,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                 let old = name.clone();
                 match catalog.rename(&old, &new) {
                     Ok(()) => {
-                        index = catalog.templates.keys().position(|n| n == &new).unwrap();
+                        index = template_index(catalog, &new);
                         status = format!("Renamed {old} to {new}");
                     }
                     Err(e) => status = format!("{e:#}"),
@@ -228,10 +265,11 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                     let name = name.clone();
                     match catalog.delete(&name) {
                         Ok(()) => {
-                            index = index.min(catalog.templates.len() - 1);
                             status = if catalog.templates.contains_key(&name) {
+                                index = template_index(catalog, &name);
                                 format!("Restored built-in template {name}")
                             } else {
+                                index = index.min(catalog.templates.len() - 1);
                                 format!("Deleted template {name}")
                             };
                         }
@@ -314,7 +352,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                     draft,
                     matches!(key.code, Char('i' | 't')),
                 )? {
-                    index = catalog.templates.keys().position(|n| n == &target).unwrap();
+                    index = template_index(catalog, &target);
                     status = format!("Saved {target} to your personal templates");
                 }
             }
@@ -328,7 +366,7 @@ fn prompt(
     title: &str,
     label: &str,
     initial: &str,
-    mut env: Option<&mut Environment>,
+    mut options: Option<&mut ProjectOptions>,
     validate: impl Fn(&str) -> Result<()>,
 ) -> Result<Option<String>> {
     let mut input = TextArea::new(vec![initial.to_owned()]);
@@ -336,8 +374,8 @@ fn prompt(
     input.set_cursor_line_style(Style::default());
     input.set_block(Block::bordered().title(format!(" {label} ")).cyan());
     let mut error = String::new();
-    let hints = if env.is_some() {
-        "Tab cycle Python env   Enter create project   Esc cancel"
+    let hints = if options.is_some() {
+        "Enter create project   Esc cancel"
     } else {
         "Enter accept   Esc cancel"
     };
@@ -345,11 +383,22 @@ fn prompt(
         screen(term, title, hints, &error, |frame, area| {
             let [field, info] = Layout::vertical([Length(3), Min(1)]).areas(area);
             frame.render_widget(&input, field);
-            if let Some(value) = &env {
-                frame.render_widget(
-                    Line::from(vec![" Python .venv: ".into(), value.label().cyan().bold()]),
-                    info,
-                );
+            if let Some(settings) = &options {
+                let mut lines = Vec::new();
+                if let Some(env) = settings.env {
+                    lines.push(Line::from(vec![
+                        " Tab  Python .venv: ".into(),
+                        env.label().cyan().bold(),
+                    ]));
+                }
+                if let Some(enabled) = settings.docker {
+                    let state = if enabled { "on" } else { "off" };
+                    lines.push(Line::from(vec![
+                        " F2   Dockerfile + .dockerignore: ".into(),
+                        state.cyan().bold(),
+                    ]));
+                }
+                frame.render_widget(Paragraph::new(lines), info);
             }
         })?;
         match read()? {
@@ -366,8 +415,13 @@ fn prompt(
                     }
                 }
                 KeyCode::Tab => {
-                    if let Some(value) = &mut env {
-                        **value = value.next();
+                    if let Some(env) = options.as_mut().and_then(|o| o.env.as_mut()) {
+                        *env = env.next();
+                    }
+                }
+                KeyCode::F(2) => {
+                    if let Some(docker) = options.as_mut().and_then(|o| o.docker.as_mut()) {
+                        *docker = !*docker;
                     }
                 }
                 _ if !key
@@ -409,14 +463,20 @@ fn edit_template(
             term,
             &title,
             if draft.is_python() {
-                "Up/Down select   Enter edit   A file   F folder   R rename   D remove   V env   S save template   Esc cancel"
+                "Up/Down select   Enter edit   A file   F folder   R rename   D remove\nV env   F2 optional Dockerfile   S save template   Esc cancel"
             } else {
-                "Up/Down select   Enter edit   A file   F folder   R rename   D remove   S save template   Esc cancel"
+                "Up/Down select   Enter edit   A file   F folder   R rename   D remove\nF2 optional Dockerfile   S save template   Esc cancel"
             },
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
-                select(frame, left, " Paths ", draft.files.keys(), index);
+                select(
+                    frame,
+                    left,
+                    " Paths ",
+                    List::new(draft.files.keys().map(String::as_str)),
+                    index,
+                );
                 let preview = match selected {
                     None => "A adds a file. F adds a folder.\nUse / for nested paths.",
                     Some((path, _)) if path.ends_with('/') => {
@@ -442,6 +502,18 @@ fn edit_template(
             Up => index = index.saturating_sub(1),
             Down => index = (index + 1).min(draft.files.len().saturating_sub(1)),
             Char('v') if draft.is_python() => draft.env = draft.env.next(),
+            KeyCode::F(2) => {
+                if let Some(body) = edit_body(
+                    term,
+                    "Optional Dockerfile (clear to remove)",
+                    draft.dockerfile.as_deref().unwrap_or_default(),
+                )? {
+                    draft.dockerfile = (!body.trim().is_empty()).then_some(body);
+                    if draft.dockerfile.is_some() && draft.dockerfile().is_none() {
+                        status = "An existing Dockerfile or .dockerignore disables the optional Dockerfile".into();
+                    }
+                }
+            }
             Char('s') => match catalog.save(name, &draft) {
                 Ok(()) => return Ok(true),
                 Err(e) => status = format!("Save failed: {e:#}"),

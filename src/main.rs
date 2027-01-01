@@ -46,6 +46,9 @@ enum Action {
         /// Override the template's Python .venv setting
         #[arg(long, value_enum)]
         env: Option<Environment>,
+        /// Add a language-specific Dockerfile and .dockerignore when supported
+        #[arg(long)]
+        docker: bool,
         /// Initialize Git without asking, unless already in a repository
         #[arg(long, conflicts_with = "no_git")]
         git: bool,
@@ -75,8 +78,17 @@ fn main() -> Result<()> {
     match args.command.unwrap_or(Action::Tui) {
         Action::Tui => tui::run(&mut catalog)?,
         Action::List => {
-            for (name, template) in &catalog.templates {
-                print!("{name:16}  {:>3} entries", template.files.len());
+            let mut section = "";
+            for (category, name) in catalog.grouped() {
+                if section != category {
+                    println!("{category}");
+                    section = category;
+                }
+                let template = &catalog.templates[name];
+                print!("  {name:20}  {:>3} entries", template.files.len());
+                if template.dockerfile().is_some() {
+                    print!("   --docker");
+                }
                 if template.is_python() {
                     print!("   env: {}", template.env.label());
                 }
@@ -98,6 +110,7 @@ fn main() -> Result<()> {
             path,
             template,
             env,
+            docker,
             git,
             no_git,
         } => {
@@ -107,7 +120,7 @@ fn main() -> Result<()> {
                 .with_context(|| format!("Unknown template '{template}'; run 'scaffold list'"))?;
             println!(
                 "{}",
-                project::create(&path, selected, env.unwrap_or(selected.env), || {
+                project::create(&path, selected, env.unwrap_or(selected.env), docker, || {
                     if git || no_git {
                         Ok(git)
                     } else {

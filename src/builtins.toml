@@ -2,6 +2,19 @@
 "README.md" = "# {{name}}\n"
 ".gitignore" = ".env\n"
 
+[c]
+dockerfile = '''
+FROM gcc:14-bookworm AS build
+WORKDIR /src
+COPY main.c .
+RUN gcc -O2 main.c -o /app
+
+FROM debian:bookworm-slim
+COPY --from=build /app /usr/local/bin/app
+USER 10001
+CMD ["app"]
+'''
+
 [c.files]
 "README.md" = "# {{name}}\n\nBuild with `cc main.c -o app`.\n"
 ".gitignore" = "/app\n/app.exe\n"
@@ -14,6 +27,19 @@ int main(void) {
 }
 '''
 
+[cpp]
+dockerfile = '''
+FROM gcc:14-bookworm AS build
+WORKDIR /src
+COPY main.cpp .
+RUN g++ -O2 -static-libstdc++ -static-libgcc main.cpp -o /app
+
+FROM debian:bookworm-slim
+COPY --from=build /app /usr/local/bin/app
+USER 10001
+CMD ["app"]
+'''
+
 [cpp.files]
 "README.md" = "# {{name}}\n\nBuild with `c++ main.cpp -o app`.\n"
 ".gitignore" = "/app\n/app.exe\n"
@@ -23,6 +49,50 @@ int main(void) {
 int main() {
     std::cout << "Hello, world!\n";
 }
+'''
+
+[csharp]
+dockerfile = '''
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY {{slug}}.csproj Program.cs ./
+RUN dotnet publish -c Release -o /out --no-self-contained
+
+FROM mcr.microsoft.com/dotnet/runtime:10.0
+WORKDIR /app
+COPY --from=build /out/ .
+USER app
+ENTRYPOINT ["dotnet", "{{slug}}.dll"]
+'''
+
+[csharp.files]
+"README.md" = "# {{name}}\n\nRun `dotnet run` with the .NET 10 SDK.\n"
+".gitignore" = "bin/\nobj/\n.vs/\n*.user\n"
+"{{slug}}.csproj" = '''
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+'''
+"Program.cs" = '''
+Console.WriteLine("Hello, world!");
+'''
+
+[go]
+dockerfile = '''
+FROM golang:1.26-alpine AS build
+WORKDIR /src
+COPY go.mod main.go ./
+RUN CGO_ENABLED=0 go build -o /app .
+
+FROM scratch
+COPY --from=build /app /app
+USER 10001
+ENTRYPOINT ["/app"]
 '''
 
 [go.files]
@@ -39,6 +109,20 @@ func main() {
 }
 '''
 
+[java]
+dockerfile = '''
+FROM eclipse-temurin:21-jdk AS build
+WORKDIR /src
+COPY Main.java .
+RUN javac Main.java
+
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY --from=build /src/Main.class .
+USER 10001
+CMD ["java", "Main"]
+'''
+
 [java.files]
 "README.md" = "# {{name}}\n\nRun `java Main.java` with JDK 11 or later.\n"
 ".gitignore" = "*.class\n"
@@ -50,12 +134,32 @@ public class Main {
 }
 '''
 
+[lua]
+dockerfile = '''
+FROM alpine:3.23
+RUN apk add --no-cache lua5.4
+WORKDIR /app
+COPY main.lua .
+USER 10001
+ENTRYPOINT ["lua5.4", "main.lua"]
+'''
+
 [lua.files]
 "README.md" = "# {{name}}\n\nRun `lua main.lua` or pass a name with `lua main.lua Ada`.\n"
 ".gitignore" = "*.luac\n/luac.out\n/luarocks/\n"
 "main.lua" = '''
 local name = arg[1] or "world"
 print("Hello, " .. name .. "!")
+'''
+
+[lua-module]
+dockerfile = '''
+FROM alpine:3.23
+RUN apk add --no-cache lua5.4
+WORKDIR /app
+COPY greeting.lua test.lua ./
+USER 10001
+CMD ["lua5.4", "test.lua"]
 '''
 
 [lua-module.files]
@@ -76,6 +180,16 @@ assert(greeting.hello("Ada") == "Hello, Ada!")
 print("Tests passed")
 '''
 
+[node]
+dockerfile = '''
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json .
+COPY src/ src/
+USER node
+CMD ["node", "src/index.js"]
+'''
+
 [node.files]
 "README.md" = "# {{name}}\n\nRun `npm start`.\n"
 ".gitignore" = "node_modules/\n.env\n"
@@ -89,6 +203,72 @@ print("Tests passed")
 }
 '''
 "src/index.js" = "console.log(\"Hello, world!\");\n"
+
+[powershell-module]
+dockerfile = '''
+FROM mcr.microsoft.com/powershell:ubuntu-24.04
+WORKDIR /app
+COPY {{slug}}.psd1 {{slug}}.psm1 ./
+COPY Public/ Public/
+COPY Private/ Private/
+COPY Tests/ Tests/
+ENV HOME=/tmp
+USER 10001
+ENTRYPOINT ["pwsh", "-NoProfile", "-File", "Tests/Test-Module.ps1"]
+'''
+
+[powershell-module.files]
+"README.md" = "# {{name}}\n\nIn PowerShell 7, run `Import-Module ./{{slug}}.psd1` and `Get-Greeting -Name Ada`.\n\nRun `pwsh -NoProfile -File ./Tests/Test-Module.ps1` to test the module.\n"
+".gitignore" = "*.log\nTestResults/\n"
+"{{slug}}.psd1" = '''
+@{
+    RootModule        = '{{slug}}.psm1'
+    ModuleVersion     = '0.1.0'
+    PowerShellVersion = '7.0'
+    FunctionsToExport = @('Get-Greeting')
+    CmdletsToExport   = @()
+    VariablesToExport = @()
+    AliasesToExport   = @()
+}
+'''
+"{{slug}}.psm1" = '''
+. "$PSScriptRoot/Private/Format-Greeting.ps1"
+. "$PSScriptRoot/Public/Get-Greeting.ps1"
+Export-ModuleMember -Function Get-Greeting
+'''
+"Public/Get-Greeting.ps1" = '''
+function Get-Greeting {
+    [CmdletBinding()]
+    param([string]$Name = 'world')
+
+    Format-Greeting -Name $Name
+}
+'''
+"Private/Format-Greeting.ps1" = '''
+function Format-Greeting {
+    param([string]$Name)
+    "Hello, $Name!"
+}
+'''
+"Tests/Test-Module.ps1" = '''
+$ErrorActionPreference = 'Stop'
+$manifest = Join-Path $PSScriptRoot '../{{slug}}.psd1'
+Test-ModuleManifest -Path $manifest | Out-Null
+Import-Module $manifest -Force
+if ((Get-Greeting -Name Ada) -ne 'Hello, Ada!') {
+    throw 'Unexpected greeting'
+}
+'Tests passed'
+'''
+
+[python]
+dockerfile = '''
+FROM python:3.14-slim
+WORKDIR /app
+COPY pyproject.toml main.py ./
+USER 10001
+CMD ["python", "main.py"]
+'''
 
 [python.files]
 "README.md" = "# {{name}}\n\nRun `python main.py`.\n"
@@ -108,10 +288,33 @@ if __name__ == "__main__":
     main()
 '''
 
+[ruby]
+dockerfile = '''
+FROM ruby:3.4-slim
+WORKDIR /app
+COPY main.rb .
+USER 10001
+CMD ["ruby", "main.rb"]
+'''
+
 [ruby.files]
 "README.md" = "# {{name}}\n\nRun `ruby main.rb`.\n"
 ".gitignore" = ".bundle/\nvendor/bundle/\n.env\n"
 "main.rb" = "puts 'Hello, world!'\n"
+
+[rust]
+dockerfile = '''
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY Cargo.toml .
+COPY src/ src/
+RUN cargo build --release
+
+FROM debian:bookworm-slim
+COPY --from=build /src/target/release/{{slug}} /usr/local/bin/app
+USER 10001
+CMD ["app"]
+'''
 
 [rust.files]
 "README.md" = "# {{name}}\n\nRun `cargo run`.\n"
@@ -168,6 +371,23 @@ output "name" {
 '''
 "terraform.auto.tfvars" = "environment = \"dev\"\n"
 "modules/" = ""
+
+[typescript]
+dockerfile = '''
+FROM node:24-alpine AS build
+WORKDIR /src
+COPY package.json tsconfig.json ./
+RUN npm install
+COPY src/ src/
+RUN npm run build
+
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json .
+COPY --from=build /src/dist/ dist/
+USER node
+CMD ["node", "dist/index.js"]
+'''
 
 [typescript.files]
 "README.md" = "# {{name}}\n\nRun `npm install`, then `npm start`.\n"

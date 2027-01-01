@@ -11,7 +11,7 @@ cargo install --path . --locked
 scaffold
 ```
 
-To try it without installing, run `cargo run` instead. Use the arrow keys to preview templates and **Enter** to choose one. Type a project path and press **Enter** to create the project. For Python projects, **Tab** cycles through `none`, `uv`, and `venv` before creation.
+To try it without installing, run `cargo run` instead. Use **Up/Down** to preview templates, **Tab** to jump to the next category, and **Enter** to choose a template. Type a project path and press **Enter** to create the project. On this screen **Tab** cycles Python environment options when available, and **F2** toggles Docker support.
 
 ## Where templates are saved
 
@@ -45,6 +45,8 @@ Built-ins ship with the binary and cannot be deleted. Editing one saves a person
 ```sh
 scaffold list
 scaffold new my-tool -t rust --git
+scaffold new my-console -t csharp --docker
+scaffold new my-commands -t powershell-module
 scaffold new my-script -t lua --no-git
 scaffold new my-api -t python --env uv
 scaffold new my-job -t python --env venv
@@ -52,10 +54,37 @@ scaffold new my-job -t python --env venv
 
 Use a new or empty directory. An existing `.git` entry is allowed, but Scaffold refuses to overwrite other files. Relative paths start in your current working directory. Use `.` to scaffold into that directory.
 
-- **Template:** `-t` or `--template` defaults to `basic`. Built-ins: `basic`, `c`, `cpp`, `go`, `java`, `lua`, `lua-module`, `node`, `python`, `ruby`, `rust`, `terraform`, `typescript`.
+- **Template:** `-t` or `--template` defaults to `basic`. The browser and `scaffold list` group templates by category.
+- **C#:** `csharp` creates a .NET 10 console project. Run `dotnet run` in the project directory.
+- **PowerShell:** `powershell-module` creates a manifest, a script module, public and private functions, and a test. Run `pwsh -NoProfile -File ./Tests/Test-Module.ps1` in the project directory.
 - **Terraform:** `scaffold new infra -t terraform` creates a provider-neutral project with local state and a `modules/` directory. Edit `terraform.auto.tfvars` to set the environment. Git ignores variable values and state files.
 - **Python:** `--env uv` requires `uv`; `--env venv` uses Python 3's standard `venv` module. Both create `.venv` inside the project. `--env none` disables a template's default environment. Scaffold does not activate the environment or install project dependencies.
 - **Git:** Outside an existing repository, Scaffold asks whether to run `git init` after creating the files. **Enter** defaults to no. Use `--git` or `--no-git` to skip the prompt. Non-interactive runs default to no. Even with `--git`, Scaffold skips initialization if the destination or a parent already contains `.git`.
+
+### Categories
+
+| Category | Templates |
+| --- | --- |
+| General | `basic` |
+| Infrastructure | `terraform` |
+| Languages | `c`, `cpp`, `csharp`, `go`, `java`, `lua`, `node`, `python`, `ruby`, `rust`, `typescript` |
+| Modules | `lua-module`, `powershell-module` |
+| Personal | Your saved templates, including overrides of built-ins |
+
+### Optional Docker support
+
+Use `--docker` or press **F2** on the project path screen to add a `Dockerfile` and `.dockerignore` for this project only. This is off by default. All language and module starters support it; `scaffold list` marks compatible templates. Scaffold writes files without running Docker.
+
+```sh
+scaffold new demo -t python --docker
+cd demo
+docker build -t demo .
+docker run --rm demo
+```
+
+Language images run the starter program. Module images run the included tests. Update the Dockerfile as you add dependencies or change entry points.
+
+In the template editor, **F2** opens the optional Dockerfile. Apply with **Ctrl+S** and save the template with **S**. Clear the editor contents to remove the option. Copies and exported TOML files retain the recipe (`dockerfile` above `[files]`). A regular `Dockerfile` or `.dockerignore` entry takes precedence and disables the toggle.
 
 ## Turn an existing project into a template
 
@@ -97,4 +126,4 @@ env = "none"
 "attachments/" = ""
 ```
 
-In file contents, `{{name}}` becomes the directory name (`My Notes`) and `{{slug}}` becomes a lowercase, hyphen-separated identifier (`my-notes`). An empty string creates an empty file. Use `/` for nested paths on every platform. Paths cannot escape the project or write inside `.git` or `.venv`.
+In file contents, `{{name}}` becomes the directory name (`My Notes`) and `{{slug}}` becomes a lowercase, hyphen-separated identifier (`my-notes`). You can also use `{{slug}}` in paths, such as `{{slug}}.csproj`. An empty string creates an empty file. Use `/` for nested paths on every platform. Paths cannot escape the project or write inside `.git` or `.venv`.
