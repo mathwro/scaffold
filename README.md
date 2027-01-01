@@ -63,7 +63,8 @@ Imports keep relative paths and UTF-8 text, including empty files. Scaffold does
 
 - Scaffold respects `.gitignore` and `.ignore` inside the project, even without Git. It skips common dependency, cache and build directories such as `.venv`, `node_modules`, `target`, `build`, and `dist`.
 - It skips common sensitive files such as `.env`, `.env.local`, `*.key`, and `*.pem`, but keeps `.env.example`. **This is not a secret scanner.** Check other configuration and source files before sharing.
-- Symlinks, empty directories, non-UTF-8 files, files containing NUL bytes, and files over 1 MiB are skipped. Imports over 1,000 included files or 8 MiB of text stop without saving. Choose a smaller directory or use `.ignore` to narrow the import.
+- Empty directories are preserved, including nested ones. Directories containing only skipped files are not treated as empty.
+- Symlinks, non-UTF-8 files, files containing NUL bytes, and files over 1 MiB are skipped. Imports over 1,000 entries (files and empty folders combined) or 8 MiB of text stop without saving. Choose a smaller directory or use `.ignore` to narrow the import.
 
 ## Create or edit a template
 

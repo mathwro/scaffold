@@ -79,6 +79,30 @@ fn imports_a_reusable_snapshot_without_local_files_or_build_artifacts() {
 }
 
 #[test]
+fn imports_folder_only_projects_without_placeholders_or_excluded_directories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for path in ["modules", "assets/images", "target", "local"] {
+        fs::create_dir_all(dir.join("source").join(path)).unwrap();
+    }
+    fs::write(dir.join("source/local/.env"), "excluded").unwrap();
+    let imported = scaffold(dir, &["import", "source", "--name", "folders"]);
+    assert!(imported.status.success(), "{imported:?}");
+    let created = scaffold(dir, &["new", "out", "-t", "folders", "--no-git"]);
+    assert!(created.status.success(), "{created:?}");
+    for path in ["modules", "assets/images"] {
+        assert!(
+            fs::read_dir(dir.join("out").join(path))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+    }
+    assert!(!dir.join("out/target").exists());
+    assert!(!dir.join("out/local").exists());
+}
+
+#[test]
 fn import_rejects_empty_sources_and_builtin_names_without_saving() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

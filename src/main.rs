@@ -28,7 +28,7 @@ enum Action {
     Tui,
     /// List available templates and the personal template directory
     List,
-    /// Save a project's text files as a new personal template
+    /// Save a project's text files and empty folders as a new personal template
     Import {
         /// Existing project directory (use . for the current directory)
         path: PathBuf,
@@ -89,7 +89,7 @@ fn main() -> Result<()> {
             let draft = catalog.import(&path)?;
             catalog.save(&name, &draft)?;
             println!(
-                "Saved {name} ({} text files) in {}",
+                "Saved {name} ({} entries) in {}",
                 draft.files.len(),
                 catalog.dir.display()
             );

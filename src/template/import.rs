@@ -7,7 +7,7 @@ use super::{Catalog, Template};
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_TEMPLATE_BYTES: usize = 8 * 1024 * 1024;
-const MAX_FILES: usize = 1000;
+const MAX_ENTRIES: usize = 1000;
 
 impl Catalog {
     pub fn import(&self, source: &Path) -> Result<Template> {
@@ -34,32 +34,47 @@ impl Catalog {
             if let Some(error) = entry.error() {
                 anyhow::bail!("Cannot apply ignore rules: {error}");
             }
-            if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+            let Some(kind) = entry.file_type() else {
                 continue;
-            }
+            };
             let path = entry.path();
-            let data = fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
-            if data.contains(&0) {
-                continue;
-            }
-            let Ok(text) = String::from_utf8(data) else {
+            let text = if kind.is_dir() {
+                // Don't turn directories containing only excluded files into empty folders.
+                if entry.depth() == 0 || fs::read_dir(path)?.next().is_some() {
+                    continue;
+                }
+                String::new()
+            } else if kind.is_file() {
+                let data =
+                    fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+                if data.contains(&0) {
+                    continue;
+                }
+                let Ok(text) = String::from_utf8(data) else {
+                    continue;
+                };
+                text
+            } else {
                 continue;
             };
             bytes += text.len();
             ensure!(
-                template.files.len() < MAX_FILES && bytes <= MAX_TEMPLATE_BYTES,
-                "Import exceeds 1,000 files or 8 MiB. Choose a smaller directory or exclude files in .ignore"
+                template.files.len() < MAX_ENTRIES && bytes <= MAX_TEMPLATE_BYTES,
+                "Import exceeds 1,000 entries or 8 MiB. Choose a smaller directory or exclude files in .ignore"
             );
             let relative = path
                 .strip_prefix(&root)?
                 .to_str()
                 .context("Template paths must be UTF-8")?;
-            let relative = relative.replace(std::path::MAIN_SEPARATOR, "/");
+            let mut relative = relative.replace(std::path::MAIN_SEPARATOR, "/");
+            if kind.is_dir() {
+                relative.push('/');
+            }
             template.files.insert(relative, text);
         }
         ensure!(
             !template.files.is_empty(),
-            "No importable text files in {}",
+            "No importable text files or empty folders in {}",
             source.display()
         );
         template.validate()?;
