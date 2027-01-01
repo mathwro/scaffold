@@ -14,6 +14,93 @@ fn scaffold(dir: &Path, args: &[&str]) -> Output {
 }
 
 #[test]
+fn imports_a_reusable_snapshot_without_local_files_or_build_artifacts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let source = dir.join("My App");
+    fs::create_dir_all(source.join("src")).unwrap();
+    fs::write(source.join("src/main.py"), "print('héllo')\r\n").unwrap();
+    fs::write(source.join("src/__init__.py"), "").unwrap();
+    fs::write(source.join(".env.example"), "PORT=8080\n").unwrap();
+    fs::write(source.join(".gitignore"), "*.log\nprivate/\n").unwrap();
+    fs::write(source.join("src/.gitignore"), "internal.py\n").unwrap();
+    fs::write(source.join("README.md"), "# {{name}}\n").unwrap();
+    for path in [
+        ".git/config",
+        ".venv/script.py",
+        "src/node_modules/dep/index.js",
+        "target/debug/out",
+        "src/internal.py",
+        "local.log",
+        "private/settings",
+        ".env",
+        "src/.env.local",
+        "src/signing.key",
+    ] {
+        let path = source.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "excluded").unwrap();
+    }
+    fs::write(source.join("image.bin"), [0, 1, 2]).unwrap();
+    fs::write(source.join("invalid.bin"), [255, 254]).unwrap();
+    fs::write(source.join("large.txt"), vec![b'x'; 1024 * 1024 + 1]).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir, source.join("loop")).unwrap();
+
+    let args = ["import", "My App", "--name", "starter"];
+    let result = scaffold(dir, &args);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        fs::read_to_string(source.join("README.md")).unwrap(),
+        "# {{name}}\n"
+    );
+    fs::write(source.join("src/main.py"), "changed").unwrap();
+    assert!(!scaffold(dir, &args).status.success());
+    let result = scaffold(dir, &["new", "Second", "-t", "starter", "--no-git"]);
+    assert!(result.status.success(), "{result:?}");
+    let out = dir.join("Second");
+    assert_eq!(
+        fs::read_to_string(out.join("src/main.py")).unwrap(),
+        "print('héllo')\r\n"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join("README.md")).unwrap(),
+        "# Second\n"
+    );
+    assert_eq!(
+        fs::read_to_string(out.join(".env.example")).unwrap(),
+        "PORT=8080\n"
+    );
+    assert!(out.join("src/__init__.py").is_file());
+    assert!(out.join(".gitignore").is_file());
+    assert!(out.join("src/.gitignore").is_file());
+    assert_eq!(fs::read_dir(&out).unwrap().count(), 4);
+    assert_eq!(fs::read_dir(out.join("src")).unwrap().count(), 3);
+}
+
+#[test]
+fn import_rejects_empty_sources_and_builtin_names_without_saving() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("empty")).unwrap();
+    fs::write(dir.join("empty/.env"), "excluded").unwrap();
+    fs::write(dir.join("script.lua"), "return 1").unwrap();
+    for (path, name) in [
+        ("empty", "no-files"),
+        ("script.lua", "not-dir"),
+        (".", "lua"),
+        (".", "../bad"),
+    ] {
+        assert!(
+            !scaffold(dir, &["import", path, "--name", name])
+                .status
+                .success()
+        );
+    }
+    assert!(!dir.join("config").exists());
+}
+
+#[test]
 fn creates_rust_package_without_clobbering_existing_work() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

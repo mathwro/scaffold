@@ -1,3 +1,5 @@
+mod import;
+
 use std::{
     collections::{BTreeMap, HashSet},
     env, fs,
@@ -113,7 +115,7 @@ pub struct Catalog {
     originals: BTreeMap<String, Option<Template>>,
 }
 
-pub fn validate_name(name: &str) -> Result<()> {
+fn validate_name(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty()
             && name
@@ -125,6 +127,15 @@ pub fn validate_name(name: &str) -> Result<()> {
 }
 
 impl Catalog {
+    pub fn validate_new_name(&self, name: &str) -> Result<()> {
+        validate_name(name)?;
+        ensure!(
+            !self.templates.contains_key(name),
+            "That template already exists: {name}"
+        );
+        Ok(())
+    }
+
     pub fn load() -> Result<Self> {
         let home = env::var_os("SCAFFOLD_HOME")
             .filter(|s| !s.is_empty())

@@ -47,6 +47,23 @@ Use a new or empty directory. An existing `.git` entry is allowed, but Scaffold 
 - **Python:** `--env uv` requires `uv`; `--env venv` uses Python 3's standard `venv` module. Both create `.venv` inside the project. `--env none` disables a template's default environment. Scaffold does not activate the environment or install project dependencies.
 - **Git:** Outside an existing repository, Scaffold asks whether to run `git init` after creating the files. **Enter** defaults to no. Use `--git` or `--no-git` to skip the prompt. Non-interactive runs default to no. Even with `--git`, Scaffold skips initialization if the destination or a parent already contains `.git`.
 
+## Turn an existing project into a template
+
+Press **I** in the template browser, enter a project directory (`.` for the current one), and choose an unused template name. Scaffold opens an editable draft. Review the files for secrets, press **D** to remove anything you don't want, and replace project-specific text with `{{name}}` or `{{slug}}` where appropriate. Press **S** to save, or **Esc** to discard the draft. The source project stays unchanged.
+
+To save a snapshot directly, **without the review step**, use the CLI:
+
+```sh
+scaffold import ./existing-project --name my-starter
+scaffold new next-project -t my-starter
+```
+
+Imports keep relative paths and UTF-8 text, including empty files. Scaffold doesn't guess which names to replace. Existing `{{name}}` and `{{slug}}` tokens will expand when you create a project. Later changes to the source won't update the template.
+
+- Scaffold respects `.gitignore` and `.ignore` inside the project, even without Git. It skips common dependency, cache and build directories such as `.venv`, `node_modules`, `target`, `build`, and `dist`.
+- It skips common sensitive files such as `.env`, `.env.local`, `*.key`, and `*.pem`, but keeps `.env.example`. **This is not a secret scanner.** Check other configuration and source files before sharing.
+- Symlinks, empty directories, non-UTF-8 files, files containing NUL bytes, and files over 1 MiB are skipped. Imports over 1,000 included files or 8 MiB of text stop without saving. Choose a smaller directory or use `.ignore` to narrow the import.
+
 ## Create or edit a template
 
 1. Run `scaffold`. Press **N** for a blank template, **C** to copy the selection, or **E** to edit it. Names can contain lowercase ASCII letters, digits, `-`, and `_`.

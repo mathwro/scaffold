@@ -22,7 +22,7 @@ use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::{
     project,
-    template::{self, Catalog, Environment, Template},
+    template::{Catalog, Environment, Template},
 };
 use KeyCode::{Char, Down, Enter, Esc, Up};
 
@@ -129,7 +129,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
         screen(
             term,
             "New project",
-            "Up/Down browse   Enter create project   N new template   E edit   C copy   D delete personal   Q quit",
+            "Up/Down browse   Enter create project   I import project   N new template   E edit   C copy   D delete personal   Q quit",
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
@@ -195,30 +195,59 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                     }
                 }
             }
-            Char('n' | 'e' | 'c') => {
+            Char('n' | 'e' | 'c' | 'i') => {
+                let importing = key.code == Char('i');
+                let draft = match key.code {
+                    Char('i') => {
+                        let Some(path) = prompt(
+                            term,
+                            "Import project",
+                            "Existing project directory (. for current)",
+                            "",
+                            None,
+                            |value| {
+                                ensure!(Path::new(value).is_dir(), "Enter an existing directory");
+                                Ok(())
+                            },
+                        )?
+                        else {
+                            continue;
+                        };
+                        screen(
+                            term,
+                            "Import project",
+                            "",
+                            &format!("Reading {path}"),
+                            |_, _| {},
+                        )?;
+                        match catalog.import(Path::new(&path)) {
+                            Ok(draft) => draft,
+                            Err(e) => {
+                                status = format!("Import failed: {e:#}");
+                                continue;
+                            }
+                        }
+                    }
+                    Char('n') => Template::default(),
+                    _ => template.clone(),
+                };
                 let target = if key.code == Char('e') {
                     name.clone()
                 } else {
-                    let Some(new_name) =
-                        prompt(term, "New template", "Template name", "", None, |value| {
-                            template::validate_name(value)?;
-                            ensure!(
-                                !catalog.templates.contains_key(value),
-                                "That template already exists"
-                            );
-                            Ok(())
-                        })?
+                    let title = if importing {
+                        "Import project"
+                    } else {
+                        "New template"
+                    };
+                    let Some(new_name) = prompt(term, title, "Template name", "", None, |value| {
+                        catalog.validate_new_name(value)
+                    })?
                     else {
                         continue;
                     };
                     new_name
                 };
-                let draft = if key.code == Char('n') {
-                    Template::default()
-                } else {
-                    template.clone()
-                };
-                if edit_template(term, catalog, &target, draft)? {
+                if edit_template(term, catalog, &target, draft, importing)? {
                     index = catalog.templates.keys().position(|n| n == &target).unwrap();
                     status = format!("Saved {target} to your personal templates");
                 }
@@ -296,10 +325,18 @@ fn edit_template(
     catalog: &mut Catalog,
     name: &str,
     mut draft: Template,
+    importing: bool,
 ) -> Result<bool> {
     let title = format!("Edit template / {name}");
     let mut index = 0;
-    let mut status = String::new();
+    let mut status = if importing {
+        format!(
+            "Imported {} text files. Check for secrets and replace project-specific names before saving.",
+            draft.files.len()
+        )
+    } else {
+        String::new()
+    };
     loop {
         let selected = draft.files.iter().nth(index);
         screen(

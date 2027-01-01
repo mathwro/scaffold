@@ -28,6 +28,14 @@ enum Action {
     Tui,
     /// List available templates and the personal template directory
     List,
+    /// Save a project's text files as a new personal template
+    Import {
+        /// Existing project directory (use . for the current directory)
+        path: PathBuf,
+        /// New template name, not an existing template or built-in
+        #[arg(short, long)]
+        name: String,
+    },
     /// Create a project in a new or empty directory
     New {
         /// Project directory (its final component supplies the project name)
@@ -75,6 +83,16 @@ fn main() -> Result<()> {
                 println!();
             }
             println!("\nPersonal templates: {}", catalog.dir.display());
+        }
+        Action::Import { path, name } => {
+            catalog.validate_new_name(&name)?;
+            let draft = catalog.import(&path)?;
+            catalog.save(&name, &draft)?;
+            println!(
+                "Saved {name} ({} text files) in {}",
+                draft.files.len(),
+                catalog.dir.display()
+            );
         }
         Action::New {
             path,
