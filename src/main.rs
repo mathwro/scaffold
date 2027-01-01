@@ -2,7 +2,10 @@ mod project;
 mod template;
 mod tui;
 
-use std::path::PathBuf;
+use std::{
+    io::{self, IsTerminal, Write},
+    path::PathBuf,
+};
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -35,7 +38,27 @@ enum Action {
         /// Override the template's Python .venv setting
         #[arg(long, value_enum)]
         env: Option<Environment>,
+        /// Initialize Git without asking, unless already in a repository
+        #[arg(long, conflicts_with = "no_git")]
+        git: bool,
+        /// Skip Git initialization without asking
+        #[arg(long)]
+        no_git: bool,
     },
+}
+
+fn ask_git(path: &std::path::Path) -> Result<bool> {
+    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+        return Ok(false);
+    }
+    eprint!("Initialize a Git repository in {}? [y/N] ", path.display());
+    io::stderr().flush()?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    Ok(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
 }
 
 fn main() -> Result<()> {
@@ -57,6 +80,8 @@ fn main() -> Result<()> {
             path,
             template,
             env,
+            git,
+            no_git,
         } => {
             let selected = catalog
                 .templates
@@ -64,7 +89,13 @@ fn main() -> Result<()> {
                 .with_context(|| format!("Unknown template '{template}'; run 'scaffold list'"))?;
             println!(
                 "{}",
-                project::create(&path, selected, env.unwrap_or(selected.env))?
+                project::create(&path, selected, env.unwrap_or(selected.env), || {
+                    if git || no_git {
+                        Ok(git)
+                    } else {
+                        ask_git(&path)
+                    }
+                })?
             );
         }
     }

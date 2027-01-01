@@ -9,7 +9,12 @@ use anyhow::{Context, Result, ensure};
 
 use crate::template::{Environment, Template};
 
-pub fn create(destination: &Path, template: &Template, env: Environment) -> Result<String> {
+pub fn create(
+    destination: &Path,
+    template: &Template,
+    env: Environment,
+    want_git: impl FnOnce() -> Result<bool>,
+) -> Result<String> {
     ensure!(!destination.as_os_str().is_empty(), "Enter a project path");
     ensure!(
         !template.files.is_empty() || env != Environment::None,
@@ -69,7 +74,33 @@ pub fn create(destination: &Path, template: &Template, env: Environment) -> Resu
     if env != Environment::None {
         message.push_str(&format!(" with .venv via {}", env.label()));
     }
+    if !in_repository(&root)? && want_git()? {
+        let output = Command::new("git")
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_COMMON_DIR")
+            .args(["init", "--quiet"])
+            .arg(&root)
+            .output()
+            .with_context(|| format!("{message}, but could not start Git"))?;
+        ensure!(
+            output.status.success(),
+            "{message}, but git init failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+        message.push_str("; initialized Git");
+    }
     Ok(message)
+}
+
+fn in_repository(root: &Path) -> Result<bool> {
+    // Linked worktrees and submodules have a .git file rather than a directory.
+    for dir in root.canonicalize()?.ancestors() {
+        if dir.join(".git").try_exists()? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn create_env(path: &Path, env: Environment) -> Result<()> {

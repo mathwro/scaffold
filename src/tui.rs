@@ -157,7 +157,12 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                         &format!("Creating {path}  /  Python env: {}", env.label()),
                         |_, _| {},
                     )?;
-                    status = match project::create(Path::new(&path), template, env) {
+                    status = match project::create(Path::new(&path), template, env, || {
+                        confirm(
+                            term,
+                            &format!("Project created. Initialize a Git repository in {path}?"),
+                        )
+                    }) {
                         Ok(message) => message,
                         Err(e) => format!("{e:#}"),
                     };
@@ -360,7 +365,7 @@ fn confirm(term: &mut DefaultTerminal, question: &str) -> Result<bool> {
         screen(
             term,
             "Confirm",
-            "Y confirm   Any other key cancel",
+            "Y yes   N or Enter no",
             "",
             |frame, area| {
                 frame.render_widget(
@@ -370,7 +375,11 @@ fn confirm(term: &mut DefaultTerminal, question: &str) -> Result<bool> {
             },
         )?;
         if let Event::Key(key) = read()? {
-            return Ok(key.code == Char('y'));
+            match key.code {
+                Char('y' | 'Y') => return Ok(true),
+                Char('n' | 'N') | Enter | Esc => return Ok(false),
+                _ => {}
+            }
         }
     }
 }

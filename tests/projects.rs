@@ -64,6 +64,40 @@ fn personal_override_supports_empty_files_and_disabling_the_default_env() {
 }
 
 #[test]
+fn git_is_opt_in_and_never_nested() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for args in [vec!["new", "default"], vec!["new", "skip", "--no-git"]] {
+        let output = scaffold(dir, &args);
+        assert!(output.status.success(), "{output:?}");
+        assert!(!dir.join(args[1]).join(".git").exists());
+    }
+    let output = scaffold(dir, &["new", "my repo", "--git"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(dir.join("my repo/.git/HEAD").is_file());
+
+    let output = scaffold(dir, &["new", "my repo/src/app", "--git"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(dir.join("my repo/src/app/README.md").is_file());
+    assert!(!dir.join("my repo/src/app/.git").exists());
+}
+
+#[test]
+fn git_does_not_replace_a_worktree_marker() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::create_dir(dir.join("linked")).unwrap();
+    let marker = dir.join("linked/.git");
+    fs::write(&marker, "gitdir: ../repo/.git/worktrees/linked\n").unwrap();
+    let output = scaffold(dir, &["new", "linked", "--git"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(marker).unwrap(),
+        "gitdir: ../repo/.git/worktrees/linked\n"
+    );
+}
+
+#[test]
 fn rejects_unsafe_or_conflicting_paths_before_creating_the_destination() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
