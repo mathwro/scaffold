@@ -76,7 +76,7 @@ fn main() -> Result<()> {
         Action::Tui => tui::run(&mut catalog)?,
         Action::List => {
             for (name, template) in &catalog.templates {
-                print!("{name:16}  {:>3} files", template.files.len());
+                print!("{name:16}  {:>3} entries", template.files.len());
                 if template.is_python() {
                     print!("   env: {}", template.env.label());
                 }

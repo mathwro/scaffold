@@ -167,7 +167,7 @@ output "name" {
 }
 '''
 "terraform.auto.tfvars" = "environment = \"dev\"\n"
-"modules/.gitkeep" = ""
+"modules/" = ""
 
 [typescript.files]
 "README.md" = "# {{name}}\n\nRun `npm install`, then `npm start`.\n"

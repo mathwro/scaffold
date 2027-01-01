@@ -53,6 +53,11 @@ pub fn create(
     }
     for (path, body) in &template.files {
         let target = root.join(path);
+        if path.ends_with('/') {
+            fs::create_dir_all(&target)
+                .with_context(|| format!("Cannot create {}", target.display()))?;
+            continue;
+        }
         fs::create_dir_all(target.parent().unwrap())?;
         let mut file = File::create_new(&target)
             .with_context(|| format!("Cannot create {}", target.display()))?;
@@ -67,7 +72,7 @@ pub fn create(
             .with_context(|| format!("Cannot write {}", target.display()))?;
     }
     let mut message = format!(
-        "Created {} ({} files)",
+        "Created {} ({} entries)",
         root.display(),
         template.files.len()
     );

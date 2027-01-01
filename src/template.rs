@@ -77,8 +77,14 @@ impl Template {
     fn validate(&self) -> Result<()> {
         ensure!(
             !self.files.is_empty() || self.env != Environment::None,
-            "Add a file or choose a Python environment"
+            "Add a file or folder, or choose a Python environment"
         );
+        for (path, body) in &self.files {
+            ensure!(
+                !path.ends_with('/') || body.is_empty(),
+                "Folder cannot have file contents: {path}"
+            );
+        }
         validate_paths(self.files.keys().map(String::as_str))
     }
 }
@@ -89,16 +95,25 @@ fn validate_paths<'a>(paths: impl Iterator<Item = &'a str>) -> Result<()> {
         ensure!(
             !path.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
                 && !path.chars().any(char::is_control)
-                && path.split('/').all(|part| !part.is_empty()
-                    && !part.ends_with(['.', ' '])
-                    && !part.eq_ignore_ascii_case(".git")
-                    && !part.eq_ignore_ascii_case(".venv")),
+                && path
+                    .strip_suffix('/')
+                    .unwrap_or(path)
+                    .split('/')
+                    .all(|part| !part.is_empty()
+                        && !part.ends_with(['.', ' '])
+                        && !part.eq_ignore_ascii_case(".git")
+                        && !part.eq_ignore_ascii_case(".venv")),
             "Use a relative path with / separators, outside .git and .venv: {path:?}"
         );
-        ensure!(files.insert(path.to_lowercase()), "Duplicate file: {path}");
+        ensure!(files.insert(path.to_lowercase()), "Duplicate path: {path}");
     }
     for file in &files {
-        for parent in Path::new(file).ancestors().skip(1) {
+        let path = file.strip_suffix('/').unwrap_or(file);
+        ensure!(
+            path == file || !files.contains(path),
+            "Both file and folder: {path}"
+        );
+        for parent in Path::new(path).ancestors().skip(1) {
             ensure!(
                 !files.contains(parent.to_str().unwrap()),
                 "A file blocks the directory for {file}"

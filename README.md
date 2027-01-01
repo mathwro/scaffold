@@ -68,7 +68,7 @@ Imports keep relative paths and UTF-8 text, including empty files. Scaffold does
 ## Create or edit a template
 
 1. Run `scaffold`. Press **N** for a blank template, **C** to copy the selection, or **E** to edit it. Names can contain lowercase ASCII letters, digits, `-`, and `_`.
-2. Press **A** to add a file. Use relative paths like `src/main.lua`. Select an existing file and press **Enter** to edit, **R** to rename, or **D** to remove it.
+2. Press **A** to add a file or **F** to create a folder, including nested paths like `assets/images`. Folders appear with a trailing `/` and need no placeholder files. Press **Enter** to edit a file, **R** to rename an entry, or **D** to remove it. Renaming or removing a folder entry leaves separately listed files unchanged.
 3. In the file editor, press **Ctrl+S** or **F2** to apply changes to the draft. **Esc** cancels the file edit.
 4. For Python templates, press **V** to cycle the default environment. Press **S** to save the **whole template** to disk.
 
@@ -84,6 +84,7 @@ env = "none"
 [files]
 "README.md" = "# {{name}}\n\nProject ID: {{slug}}\n"
 "notes/first.md" = ""
+"attachments/" = ""
 ```
 
 In file contents, `{{name}}` becomes the directory name (`My Notes`) and `{{slug}}` becomes a lowercase, hyphen-separated identifier (`my-notes`). An empty string creates an empty file. Use `/` for nested paths on every platform. Paths cannot escape the project or write inside `.git` or `.venv`.

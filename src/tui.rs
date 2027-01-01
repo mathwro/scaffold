@@ -135,7 +135,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
                 select(frame, left, " Templates ", catalog.templates.keys(), index);
                 let files = List::new(template.files.keys().map(String::as_str)).block(with_env(
-                    Block::bordered().title(format!(" {name} / {} files ", template.files.len())),
+                    Block::bordered().title(format!(" {name} / {} entries ", template.files.len())),
                     template,
                 ));
                 frame.render_widget(files, right);
@@ -343,18 +343,21 @@ fn edit_template(
             term,
             &title,
             if draft.is_python() {
-                "Up/Down select   Enter edit   A add   R rename   D remove   V env   S save template   Esc cancel"
+                "Up/Down select   Enter edit   A file   F folder   R rename   D remove   V env   S save template   Esc cancel"
             } else {
-                "Up/Down select   Enter edit   A add   R rename   D remove   S save template   Esc cancel"
+                "Up/Down select   Enter edit   A file   F folder   R rename   D remove   S save template   Esc cancel"
             },
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
-                select(frame, left, " Files ", draft.files.keys(), index);
-                let preview = selected.map_or(
-                    "Press A to add a file.\nUse / for nested paths.",
-                    |(_, text)| text.as_str(),
-                );
+                select(frame, left, " Paths ", draft.files.keys(), index);
+                let preview = match selected {
+                    None => "A adds a file. F adds a folder.\nUse / for nested paths.",
+                    Some((path, _)) if path.ends_with('/') => {
+                        "Creates this folder even when empty.\nRename or remove affects only this entry."
+                    }
+                    Some((_, text)) => text.as_str(),
+                };
                 frame.render_widget(
                     Paragraph::new(preview)
                         .block(with_env(Block::bordered().title(" Preview "), &draft)),
@@ -377,26 +380,43 @@ fn edit_template(
                 Ok(()) => return Ok(true),
                 Err(e) => status = format!("Save failed: {e:#}"),
             },
-            Char('a' | 'r') => {
+            Char('a' | 'f' | 'r') => {
                 let old = if key.code == Char('r') {
                     let Some((path, _)) = selected else { continue };
                     Some(path.clone())
                 } else {
                     None
                 };
-                let Some(path) = prompt(
+                let folder =
+                    key.code == Char('f') || old.as_ref().is_some_and(|p| p.ends_with('/'));
+                let Some(mut path) = prompt(
                     term,
                     &title,
-                    "Relative file path",
-                    old.as_deref().unwrap_or_default(),
+                    if folder {
+                        "Relative folder path"
+                    } else {
+                        "Relative file path"
+                    },
+                    old.as_deref().unwrap_or_default().trim_end_matches('/'),
                     None,
-                    |path| draft.validate_path(path, old.as_deref()),
+                    |path| {
+                        if folder && !path.ends_with('/') {
+                            return draft.validate_path(&format!("{path}/"), old.as_deref());
+                        }
+                        ensure!(folder || !path.ends_with('/'), "Press F to add a folder");
+                        draft.validate_path(path, old.as_deref())
+                    },
                 )?
                 else {
                     continue;
                 };
+                if folder && !path.ends_with('/') {
+                    path.push('/');
+                }
                 let body = if let Some(old) = old {
                     draft.files.remove(&old).unwrap()
+                } else if folder {
+                    String::new()
                 } else if let Some(body) = edit_body(term, &path, "")? {
                     body
                 } else {
@@ -407,6 +427,7 @@ fn edit_template(
             }
             Enter => {
                 if let Some((path, text)) = selected
+                    && !path.ends_with('/')
                     && let Some(body) = edit_body(term, path, text)?
                 {
                     draft.files.insert(path.clone(), body);
