@@ -331,7 +331,7 @@ fn edit_template(
     let mut index = 0;
     let mut status = if importing {
         format!(
-            "Imported {} text files. Check for secrets and replace project-specific names before saving.",
+            "Imported {} entries. Check for secrets and replace project-specific names before saving.",
             draft.files.len()
         )
     } else {
