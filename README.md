@@ -43,7 +43,8 @@ scaffold new my-job -t python --env venv
 
 Use a new or empty directory. An existing `.git` entry is allowed, but Scaffold refuses to overwrite other files. Relative paths start in your current working directory. Use `.` to scaffold into that directory.
 
-- **Template:** `-t` or `--template` defaults to `basic`. Built-ins: `basic`, `c`, `cpp`, `go`, `java`, `lua`, `lua-module`, `node`, `python`, `ruby`, `rust`, `typescript`.
+- **Template:** `-t` or `--template` defaults to `basic`. Built-ins: `basic`, `c`, `cpp`, `go`, `java`, `lua`, `lua-module`, `node`, `python`, `ruby`, `rust`, `terraform`, `typescript`.
+- **Terraform:** `scaffold new infra -t terraform` creates a provider-neutral project with local state and a `modules/` directory. Edit `terraform.auto.tfvars` to set the environment. Git ignores variable values and state files.
 - **Python:** `--env uv` requires `uv`; `--env venv` uses Python 3's standard `venv` module. Both create `.venv` inside the project. `--env none` disables a template's default environment. Scaffold does not activate the environment or install project dependencies.
 - **Git:** Outside an existing repository, Scaffold asks whether to run `git init` after creating the files. **Enter** defaults to no. Use `--git` or `--no-git` to skip the prompt. Non-interactive runs default to no. Even with `--git`, Scaffold skips initialization if the destination or a parent already contains `.git`.
 

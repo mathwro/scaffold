@@ -130,6 +130,45 @@ fn main() {
 }
 '''
 
+[terraform.files]
+"README.md" = "# {{name}}\n\nRun `terraform init`, `terraform validate`, then `terraform plan`. State is stored locally. Put reusable modules in `modules/`.\n"
+".gitignore" = ".terraform/\n*.tfstate\n*.tfstate.*\n*.tfvars\n*.tfvars.json\n*.tfplan\ncrash*.log\n"
+"main.tf" = '''
+# Define resources here and reference local modules with source = "./modules/<name>".
+'''
+"variables.tf" = '''
+variable "environment" {
+  description = "Deployment environment."
+  type        = string
+  default     = "dev"
+}
+'''
+"providers.tf" = '''
+terraform {
+  required_version = ">= 1.0"
+}
+
+# Declare required_providers in the terraform block and configure providers here.
+'''
+"locals.tf" = '''
+locals {
+  name = "{{slug}}-${var.environment}"
+}
+'''
+"backend.tf" = '''
+terraform {
+  backend "local" {}
+}
+'''
+"outputs.tf" = '''
+output "name" {
+  description = "Project name with its environment suffix."
+  value       = local.name
+}
+'''
+"terraform.auto.tfvars" = "environment = \"dev\"\n"
+"modules/.gitkeep" = ""
+
 [typescript.files]
 "README.md" = "# {{name}}\n\nRun `npm install`, then `npm start`.\n"
 ".gitignore" = "node_modules/\ndist/\n.env\n"
