@@ -1,0 +1,65 @@
+# Scaffold
+
+Create a project from a starter template, optionally set up a Python virtual environment, and initialize Git. The command line and interactive editor share the same templates.
+
+## Install and run
+
+With stable Rust and Cargo installed, run these commands from the repository root:
+
+```sh
+cargo install --path . --locked
+scaffold
+```
+
+To try it without installing, run `cargo run` instead. Use the arrow keys to preview templates and **Enter** to choose one. Type a project path, press **Tab** to cycle Python environment options, then **Enter** to create the project.
+
+## Where templates are saved
+
+**Run `scaffold list` to see the exact directory on your machine.** Scaffold creates it the first time you save a personal template. Each template is a separate `<name>.toml` file, shared across projects.
+
+| Platform | Default personal template directory |
+| --- | --- |
+| Windows | `%APPDATA%\scaffold\templates` |
+| macOS | `~/Library/Application Support/scaffold/templates` |
+| Linux | `$XDG_CONFIG_HOME/scaffold/templates`, or `~/.config/scaffold/templates` if unset |
+
+Set `SCAFFOLD_HOME` to use a different location. Scaffold appends `templates` to that path. For example, `SCAFFOLD_HOME=D:\dev\scaffold` stores `my-tool` in `D:\dev\scaffold\templates\my-tool.toml`.
+
+Built-ins ship with the binary. Editing one saves a personal override with the same name. To restore the original, move the override out of the template directory and restart Scaffold. To share a template, copy its TOML file into another user's template directory. Neither operation changes projects already created.
+
+## Create a project from the CLI
+
+```sh
+scaffold list
+scaffold new my-tool -t rust --git
+scaffold new my-script -t lua --no-git
+scaffold new my-api -t python --env uv
+scaffold new my-job -t python --env venv
+```
+
+Use a new or empty directory. An existing `.git` entry is allowed, but Scaffold refuses to overwrite other files. Relative paths start in your current working directory. Use `.` to scaffold into that directory.
+
+- **Template:** `-t` or `--template` defaults to `basic`. Built-ins: `basic`, `c`, `cpp`, `go`, `java`, `lua`, `lua-module`, `node`, `python`, `ruby`, `rust`, `typescript`.
+- **Python:** `--env uv` requires `uv`; `--env venv` uses Python 3's standard `venv` module. Both create `.venv` inside the project. `--env none` disables a template's default environment. Scaffold does not activate the environment or install project dependencies.
+- **Git:** Outside an existing repository, Scaffold asks whether to run `git init` after creating the files. **Enter** defaults to no. Use `--git` or `--no-git` to skip the prompt. Non-interactive runs default to no. Even with `--git`, Scaffold skips initialization if the destination or a parent already contains `.git`.
+
+## Create or edit a template
+
+1. Run `scaffold`. Press **N** for a blank template, **C** to copy the selection, or **E** to edit it. Names can contain lowercase ASCII letters, digits, `-`, and `_`.
+2. Press **A** to add a file. Use relative paths like `src/main.lua`. Select an existing file and press **Enter** to edit, **R** to rename, or **D** to remove it.
+3. In the file editor, press **Ctrl+S** or **F2** to apply changes to the draft. **Esc** cancels the file edit.
+4. Press **V** to cycle the default Python environment. Press **S** to save the **whole template** to disk.
+
+### Write a template by hand
+
+Save this as `notes.toml` in the personal template directory, then run `scaffold new "My Notes" -t notes`:
+
+```toml
+env = "none"
+
+[files]
+"README.md" = "# {{name}}\n\nProject ID: {{slug}}\n"
+"notes/first.md" = ""
+```
+
+In file contents, `{{name}}` becomes the directory name (`My Notes`) and `{{slug}}` becomes a lowercase, hyphen-separated identifier (`my-notes`). An empty string creates an empty file. Use `/` for nested paths on every platform. Paths cannot escape the project or write inside `.git` or `.venv`.
