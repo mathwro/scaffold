@@ -46,6 +46,23 @@ pub struct Template {
 }
 
 impl Template {
+    pub fn is_python(&self) -> bool {
+        self.env != Environment::None
+            || self.files.keys().any(|path| {
+                let file = path.rsplit('/').next().unwrap();
+                matches!(
+                    file,
+                    "pyproject.toml"
+                        | "requirements.txt"
+                        | "Pipfile"
+                        | "setup.cfg"
+                        | ".python-version"
+                ) || file.ends_with(".py")
+                    || file.ends_with(".pyi")
+                    || file.ends_with(".pyw")
+            })
+    }
+
     pub fn validate_path(&self, path: &str, replacing: Option<&str>) -> Result<()> {
         let others = self
             .files
@@ -92,6 +109,8 @@ fn validate_paths<'a>(paths: impl Iterator<Item = &'a str>) -> Result<()> {
 pub struct Catalog {
     pub dir: PathBuf,
     pub templates: BTreeMap<String, Template>,
+    // Each personal template may shadow a built-in that deletion should restore.
+    originals: BTreeMap<String, Option<Template>>,
 }
 
 pub fn validate_name(name: &str) -> Result<()> {
@@ -114,7 +133,11 @@ impl Catalog {
             .context("No configuration directory found; set SCAFFOLD_HOME")?;
         let dir = home.join("templates");
         let templates = toml::from_str(include_str!("builtins.toml"))?;
-        let mut catalog = Self { dir, templates };
+        let mut catalog = Self {
+            dir,
+            templates,
+            originals: BTreeMap::new(),
+        };
         let entries = match fs::read_dir(&catalog.dir) {
             Ok(entries) => entries,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(catalog),
@@ -135,8 +158,8 @@ impl Catalog {
                 template.validate()?;
                 Ok(template)
             };
-            catalog.templates.insert(
-                name.to_owned(),
+            catalog.install(
+                name,
                 load().with_context(|| format!("Cannot load {}", path.display()))?,
             );
         }
@@ -155,7 +178,37 @@ impl Catalog {
         } else {
             file.persist_noclobber(path)?;
         }
-        self.templates.insert(name.to_owned(), template.clone());
+        self.install(name, template.clone());
+        Ok(())
+    }
+
+    fn install(&mut self, name: &str, template: Template) {
+        let previous = self.templates.insert(name.to_owned(), template);
+        self.originals.entry(name.to_owned()).or_insert(previous);
+    }
+
+    pub fn deletion_prompt(&self, name: &str) -> Option<String> {
+        self.originals.get(name).map(|original| {
+            if original.is_some() {
+                format!("Delete your changes to '{name}' and restore the built-in template?")
+            } else {
+                format!("Permanently delete the personal template '{name}'?")
+            }
+        })
+    }
+
+    pub fn delete(&mut self, name: &str) -> Result<()> {
+        ensure!(
+            self.originals.contains_key(name),
+            "Cannot delete a built-in template"
+        );
+        let path = self.dir.join(format!("{name}.toml"));
+        fs::remove_file(&path).with_context(|| format!("Cannot delete {}", path.display()))?;
+        if let Some(original) = self.originals.remove(name).unwrap() {
+            self.templates.insert(name.to_owned(), original);
+        } else {
+            self.templates.remove(name);
+        }
         Ok(())
     }
 }

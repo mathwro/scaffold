@@ -68,11 +68,11 @@ fn main() -> Result<()> {
         Action::Tui => tui::run(&mut catalog)?,
         Action::List => {
             for (name, template) in &catalog.templates {
-                println!(
-                    "{name:16}  {:>3} files   env: {}",
-                    template.files.len(),
-                    template.env.label()
-                );
+                print!("{name:16}  {:>3} files", template.files.len());
+                if template.is_python() {
+                    print!("   env: {}", template.env.label());
+                }
+                println!();
             }
             println!("\nPersonal templates: {}", catalog.dir.display());
         }

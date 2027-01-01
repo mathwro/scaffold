@@ -11,7 +11,7 @@ cargo install --path . --locked
 scaffold
 ```
 
-To try it without installing, run `cargo run` instead. Use the arrow keys to preview templates and **Enter** to choose one. Type a project path, press **Tab** to cycle Python environment options, then **Enter** to create the project.
+To try it without installing, run `cargo run` instead. Use the arrow keys to preview templates and **Enter** to choose one. Type a project path and press **Enter** to create the project. For Python projects, **Tab** cycles through `none`, `uv`, and `venv` before creation.
 
 ## Where templates are saved
 
@@ -25,7 +25,11 @@ To try it without installing, run `cargo run` instead. Use the arrow keys to pre
 
 Set `SCAFFOLD_HOME` to use a different location. Scaffold appends `templates` to that path. For example, `SCAFFOLD_HOME=D:\dev\scaffold` stores `my-tool` in `D:\dev\scaffold\templates\my-tool.toml`.
 
-Built-ins ship with the binary. Editing one saves a personal override with the same name. To restore the original, move the override out of the template directory and restart Scaffold. To share a template, copy its TOML file into another user's template directory. Neither operation changes projects already created.
+To share a template, copy its TOML file into another user's template directory.
+
+**Delete a personal template:** Select it in the main template browser, press **D**, then **Y** to permanently remove its TOML file. Press **N**, **Enter**, or **Esc** to cancel. Existing projects are unaffected.
+
+Built-ins ship with the binary and cannot be deleted. Editing one saves a personal override. Deleting that override restores the built-in immediately.
 
 ## Create a project from the CLI
 
@@ -48,7 +52,9 @@ Use a new or empty directory. An existing `.git` entry is allowed, but Scaffold 
 1. Run `scaffold`. Press **N** for a blank template, **C** to copy the selection, or **E** to edit it. Names can contain lowercase ASCII letters, digits, `-`, and `_`.
 2. Press **A** to add a file. Use relative paths like `src/main.lua`. Select an existing file and press **Enter** to edit, **R** to rename, or **D** to remove it.
 3. In the file editor, press **Ctrl+S** or **F2** to apply changes to the draft. **Esc** cancels the file edit.
-4. Press **V** to cycle the default Python environment. Press **S** to save the **whole template** to disk.
+4. For Python templates, press **V** to cycle the default environment. Press **S** to save the **whole template** to disk.
+
+Python controls appear when a template includes Python files (such as `src/main.py`), Python configuration (such as `pyproject.toml` or `requirements.txt`), or an existing `uv` or `venv` default.
 
 ### Write a template by hand
 

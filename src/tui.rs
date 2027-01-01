@@ -113,6 +113,14 @@ fn select<'a>(
     );
 }
 
+fn with_env<'a>(block: Block<'a>, template: &Template) -> Block<'a> {
+    if template.is_python() {
+        block.title_bottom(format!(" Python env: {} ", template.env.label()))
+    } else {
+        block
+    }
+}
+
 fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
     let mut index = 0;
     let mut status = String::new();
@@ -121,16 +129,15 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
         screen(
             term,
             "New project",
-            "Up/Down browse   Enter create project   N new template   E edit   C copy   Q quit",
+            "Up/Down browse   Enter create project   N new template   E edit   C copy   D delete personal   Q quit",
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
                 select(frame, left, " Templates ", catalog.templates.keys(), index);
-                let files = List::new(template.files.keys().map(String::as_str)).block(
-                    Block::bordered()
-                        .title(format!(" {name} / {} files ", template.files.len()))
-                        .title_bottom(format!(" Python env: {} ", template.env.label())),
-                );
+                let files = List::new(template.files.keys().map(String::as_str)).block(with_env(
+                    Block::bordered().title(format!(" {name} / {} files ", template.files.len())),
+                    template,
+                ));
                 frame.render_widget(files, right);
             },
         )?;
@@ -147,14 +154,14 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                     &format!("Create from {name}"),
                     "New or empty project directory",
                     "",
-                    Some(&mut env),
+                    template.is_python().then_some(&mut env),
                     |_| Ok(()),
                 )? {
                     screen(
                         term,
                         "Creating project",
                         "",
-                        &format!("Creating {path}  /  Python env: {}", env.label()),
+                        &format!("Creating {path}"),
                         |_, _| {},
                     )?;
                     status = match project::create(Path::new(&path), template, env, || {
@@ -166,6 +173,26 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                         Ok(message) => message,
                         Err(e) => format!("{e:#}"),
                     };
+                }
+            }
+            Char('d') => {
+                let Some(question) = catalog.deletion_prompt(name) else {
+                    status = "Built-in templates cannot be deleted".into();
+                    continue;
+                };
+                if confirm(term, &question)? {
+                    let name = name.clone();
+                    match catalog.delete(&name) {
+                        Ok(()) => {
+                            index = index.min(catalog.templates.len() - 1);
+                            status = if catalog.templates.contains_key(&name) {
+                                format!("Restored built-in template {name}")
+                            } else {
+                                format!("Deleted template {name}")
+                            };
+                        }
+                        Err(e) => status = format!("{e:#}"),
+                    }
                 }
             }
             Char('n' | 'e' | 'c') => {
@@ -278,7 +305,11 @@ fn edit_template(
         screen(
             term,
             &title,
-            "Up/Down select   Enter edit   A add   R rename   D remove   V env   S save template   Esc cancel",
+            if draft.is_python() {
+                "Up/Down select   Enter edit   A add   R rename   D remove   V env   S save template   Esc cancel"
+            } else {
+                "Up/Down select   Enter edit   A add   R rename   D remove   S save template   Esc cancel"
+            },
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
@@ -288,11 +319,8 @@ fn edit_template(
                     |(_, text)| text.as_str(),
                 );
                 frame.render_widget(
-                    Paragraph::new(preview).block(
-                        Block::bordered()
-                            .title(" Preview ")
-                            .title_bottom(format!(" Python env: {} ", draft.env.label())),
-                    ),
+                    Paragraph::new(preview)
+                        .block(with_env(Block::bordered().title(" Preview "), &draft)),
                     right,
                 );
             },
@@ -307,7 +335,7 @@ fn edit_template(
             }
             Up => index = index.saturating_sub(1),
             Down => index = (index + 1).min(draft.files.len().saturating_sub(1)),
-            Char('v') => draft.env = draft.env.next(),
+            Char('v') if draft.is_python() => draft.env = draft.env.next(),
             Char('s') => match catalog.save(name, &draft) {
                 Ok(()) => return Ok(true),
                 Err(e) => status = format!("Save failed: {e:#}"),
