@@ -48,6 +48,26 @@ pub struct Template {
 }
 
 impl Template {
+    pub fn from_file(path: &Path) -> Result<Self> {
+        ensure!(path.is_file(), "Choose a regular template file");
+        let text = fs::read_to_string(path)?;
+        let template: Self = toml::from_str(&text)
+            .map_err(|e: toml::de::Error| anyhow::anyhow!("Invalid template: {}", e.message()))?;
+        template.validate()?;
+        Ok(template)
+    }
+
+    fn write_to(&self, path: &Path, overwrite: bool) -> Result<()> {
+        let mut file = NamedTempFile::new_in(path.parent().context("Missing template directory")?)?;
+        file.write_all(toml::to_string_pretty(self)?.as_bytes())?;
+        if overwrite {
+            file.persist(path)?;
+        } else {
+            file.persist_noclobber(path)?;
+        }
+        Ok(())
+    }
+
     pub fn is_python(&self) -> bool {
         self.env != Environment::None
             || self.files.keys().any(|path| {
@@ -178,16 +198,10 @@ impl Catalog {
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .context("Invalid template filename")?;
-            let load = || -> Result<Template> {
-                validate_name(name)?;
-                let template: Template = toml::from_str(&fs::read_to_string(&path)?)?;
-                template.validate()?;
-                Ok(template)
-            };
-            catalog.install(
-                name,
-                load().with_context(|| format!("Cannot load {}", path.display()))?,
-            );
+            let template = validate_name(name)
+                .and_then(|_| Template::from_file(&path))
+                .with_context(|| format!("Cannot load {}", path.display()))?;
+            catalog.install(name, template);
         }
         Ok(catalog)
     }
@@ -197,15 +211,38 @@ impl Catalog {
         template.validate()?;
         fs::create_dir_all(&self.dir)?;
         let path = self.dir.join(format!("{name}.toml"));
-        let mut file = NamedTempFile::new_in(&self.dir)?;
-        file.write_all(toml::to_string_pretty(template)?.as_bytes())?;
-        if self.templates.contains_key(name) {
-            file.persist(path)?;
-        } else {
-            file.persist_noclobber(path)?;
-        }
+        template.write_to(&path, self.templates.contains_key(name))?;
         self.install(name, template.clone());
         Ok(())
+    }
+
+    pub fn export(&self, name: &str, destination: &Path) -> Result<PathBuf> {
+        ensure!(
+            self.is_personal(name),
+            "Only personal templates can be exported"
+        );
+        let mut path = std::path::absolute(destination)?;
+        if path.is_dir() {
+            path.push(format!("{name}.toml"));
+        }
+        ensure!(
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("toml")),
+            "Enter an existing directory or a .toml file path"
+        );
+        let parent = path.parent().context("Missing export directory")?;
+        ensure!(parent.is_dir(), "Export directory does not exist");
+        ensure!(
+            parent.canonicalize()? != self.dir.canonicalize()?,
+            "Export outside the personal template directory"
+        );
+        ensure!(
+            !path.try_exists()?,
+            "File already exists: {}",
+            path.display()
+        );
+        self.templates[name].write_to(&path, false)?;
+        Ok(path)
     }
 
     fn install(&mut self, name: &str, template: Template) {
@@ -260,5 +297,43 @@ impl Catalog {
             self.templates.insert(name.to_owned(), original);
         }
         template
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_preserves_template_data_and_never_replaces_files() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut catalog = Catalog {
+            dir: tmp.path().join("templates"),
+            templates: BTreeMap::new(),
+            originals: BTreeMap::new(),
+        };
+        let original = Template {
+            env: Environment::Uv,
+            files: BTreeMap::from([
+                ("cache/".into(), String::new()),
+                ("src/app.py".into(), "print('{{name}}')\n".into()),
+            ]),
+        };
+        catalog.save("app", &original)?;
+        let exported = catalog.export("app", tmp.path())?;
+        let imported = Template::from_file(&exported)?;
+        assert_eq!(imported.env, original.env);
+        assert_eq!(imported.files, original.files);
+
+        fs::write(&exported, "keep this")?;
+        assert!(catalog.export("app", &exported).is_err());
+        assert_eq!(fs::read_to_string(exported)?, "keep this");
+        assert!(
+            catalog
+                .export("app", &catalog.dir.join("rust.toml"))
+                .is_err()
+        );
+        assert!(!catalog.dir.join("rust.toml").exists());
+        Ok(())
     }
 }

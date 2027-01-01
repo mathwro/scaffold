@@ -129,7 +129,7 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
         screen(
             term,
             "New project",
-            "Up/Down browse   Enter create project   I import project   N new template   E edit   C copy   R rename   D delete   Q quit",
+            "Up/Down browse   Enter create project   N new   E edit   C copy   Q quit\nI import project   T import TOML   X export TOML   R rename   D delete",
             &status,
             |frame, area| {
                 let [left, right] = Layout::horizontal([Percentage(36), Min(1)]).areas(area);
@@ -172,6 +172,25 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                     }) {
                         Ok(message) => message,
                         Err(e) => format!("{e:#}"),
+                    };
+                }
+            }
+            Char('x') => {
+                if !catalog.is_personal(name) {
+                    status = "Only personal templates can be exported. Press C to copy.".into();
+                    continue;
+                }
+                if let Some(path) = prompt(
+                    term,
+                    &format!("Export template / {name}"),
+                    "Existing directory or new .toml path",
+                    "",
+                    None,
+                    |_| Ok(()),
+                )? {
+                    status = match catalog.export(name, Path::new(&path)) {
+                        Ok(saved) => format!("Exported to {}", saved.display()),
+                        Err(e) => format!("Export failed: {e:#}"),
                     };
                 }
             }
@@ -220,32 +239,52 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                     }
                 }
             }
-            Char('n' | 'e' | 'c' | 'i') => {
-                let importing = key.code == Char('i');
+            Char('n' | 'e' | 'c' | 'i' | 't') => {
+                let title = match key.code {
+                    Char('i') => "Import project",
+                    Char('t') => "Import template",
+                    _ => "New template",
+                };
+                let mut suggested = String::new();
                 let draft = match key.code {
-                    Char('i') => {
-                        let Some(path) = prompt(
-                            term,
-                            "Import project",
-                            "Existing project directory (. for current)",
-                            "",
-                            None,
-                            |value| {
-                                ensure!(Path::new(value).is_dir(), "Enter an existing directory");
-                                Ok(())
-                            },
-                        )?
+                    Char('i' | 't') => {
+                        let from_file = key.code == Char('t');
+                        let label = if from_file {
+                            "Template file (.toml)"
+                        } else {
+                            "Existing project directory (. for current)"
+                        };
+                        let Some(path) = prompt(term, title, label, "", None, |value| {
+                            let path = Path::new(value);
+                            if from_file {
+                                ensure!(
+                                    path.is_file()
+                                        && path
+                                            .extension()
+                                            .is_some_and(|ext| ext.eq_ignore_ascii_case("toml")),
+                                    "Enter an existing .toml file"
+                                );
+                            } else {
+                                ensure!(path.is_dir(), "Enter an existing directory");
+                            }
+                            Ok(())
+                        })?
                         else {
                             continue;
                         };
-                        screen(
-                            term,
-                            "Import project",
-                            "",
-                            &format!("Reading {path}"),
-                            |_, _| {},
-                        )?;
-                        match catalog.import(Path::new(&path)) {
+                        screen(term, title, "", &format!("Reading {path}"), |_, _| {})?;
+                        let path = Path::new(&path);
+                        let result = if from_file {
+                            suggested = path
+                                .file_stem()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or_default()
+                                .to_owned();
+                            Template::from_file(path)
+                        } else {
+                            catalog.import(path)
+                        };
+                        match result {
                             Ok(draft) => draft,
                             Err(e) => {
                                 status = format!("Import failed: {e:#}");
@@ -259,20 +298,22 @@ fn browse(term: &mut DefaultTerminal, catalog: &mut Catalog) -> Result<()> {
                 let target = if key.code == Char('e') {
                     name.clone()
                 } else {
-                    let title = if importing {
-                        "Import project"
-                    } else {
-                        "New template"
-                    };
-                    let Some(new_name) = prompt(term, title, "Template name", "", None, |value| {
-                        catalog.validate_new_name(value)
-                    })?
+                    let Some(new_name) =
+                        prompt(term, title, "Template name", &suggested, None, |value| {
+                            catalog.validate_new_name(value)
+                        })?
                     else {
                         continue;
                     };
                     new_name
                 };
-                if edit_template(term, catalog, &target, draft, importing)? {
+                if edit_template(
+                    term,
+                    catalog,
+                    &target,
+                    draft,
+                    matches!(key.code, Char('i' | 't')),
+                )? {
                     index = catalog.templates.keys().position(|n| n == &target).unwrap();
                     status = format!("Saved {target} to your personal templates");
                 }

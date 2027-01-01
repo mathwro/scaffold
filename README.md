@@ -25,7 +25,14 @@ To try it without installing, run `cargo run` instead. Use the arrow keys to pre
 
 Set `SCAFFOLD_HOME` to use a different location. Scaffold appends `templates` to that path. For example, `SCAFFOLD_HOME=D:\dev\scaffold` stores `my-tool` in `D:\dev\scaffold\templates\my-tool.toml`.
 
-To share a template, copy its TOML file into another user's template directory.
+### Share a template
+
+- **Export:** Select a personal template in the browser and press **X**. Enter an existing directory (`.` for the current directory) to write `<name>.toml`, or specify a new `.toml` file path. Scaffold won't overwrite files or export into its own template directory. To export a built-in, copy it with **C** and save the copy first.
+- **Import:** Press **T** and enter the path to a shared `.toml` file. Accept the suggested name or enter an unused one. Review the draft, then press **S** to save it to your personal templates. **Esc** lets you discard the draft. Use **I** instead for a project directory.
+
+The file includes template contents, placeholders, empty folders, and the Python environment setting. Check for secrets before sharing and review unfamiliar templates before using them.
+
+### Manage personal templates
 
 **Rename a personal template:** Select it in the main browser, press **R**, edit the name, and press **Enter**. **Esc** cancels. The new name must be unused. Renaming a customized built-in restores the original under its old name and keeps your changes under the new name.
 
