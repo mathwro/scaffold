@@ -50,6 +50,32 @@ public class Main {
 }
 '''
 
+[lua.files]
+"README.md" = "# {{name}}\n\nRun `lua main.lua` or pass a name with `lua main.lua Ada`.\n"
+".gitignore" = "*.luac\n/luac.out\n/luarocks/\n"
+"main.lua" = '''
+local name = arg[1] or "world"
+print("Hello, " .. name .. "!")
+'''
+
+[lua-module.files]
+"README.md" = "# {{name}}\n\nLoad the module with `local greeting = require(\"greeting\")`. Run `lua test.lua` from this directory to test it.\n"
+".gitignore" = "*.luac\n/luac.out\n/luarocks/\n"
+"greeting.lua" = '''
+local greeting = {}
+
+function greeting.hello(name)
+    return "Hello, " .. name .. "!"
+end
+
+return greeting
+'''
+"test.lua" = '''
+local greeting = require("greeting")
+assert(greeting.hello("Ada") == "Hello, Ada!")
+print("Tests passed")
+'''
+
 [node.files]
 "README.md" = "# {{name}}\n\nRun `npm start`.\n"
 ".gitignore" = "node_modules/\n.env\n"
